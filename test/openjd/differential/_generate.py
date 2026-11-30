@@ -5,9 +5,10 @@
 
 Templates are built to be *nearly* valid: most parts are drawn from valid
 forms and a few from edge forms (number spellings, non-ASCII lengths,
-descending ranges, boundary values, wrong types). The aim is to reach
-create_job and the parameter space iterator often, where the two
-implementations hold most of their logic, while still exercising validation.
+descending ranges, boundary values, wrong types, NONCONTIGUOUS chunks). The
+aim is to reach create_job and the parameter space iterator often, where the
+two implementations hold most of their logic, while still exercising
+validation.
 
 The generator only uses ``random.Random(seed)``, so a case is replayed from
 its seed: ``python scripts/run_differential.py --generated N --seed S``.
@@ -31,6 +32,7 @@ INT_SPELLINGS: list[Any] = [
     2**53 + 1,
     2**63 - 1,
     -(2**63),
+    2**63,
     "5",
     " 7 ",
     "1_000",
@@ -107,6 +109,29 @@ def _task_param(r: random.Random, name: str) -> dict[str, Any]:
     return {"name": name, "type": kind, "range": rng}
 
 
+def _chunk_param(r: random.Random, name: str) -> dict[str, Any]:
+    """A NONCONTIGUOUS CHUNK[INT] parameter over an increasing range."""
+    lo = r.randint(-10, 10)
+    hi = lo + r.randint(0, 20)
+    form = r.randrange(3)
+    rng: Any
+    if form == 0:
+        rng = f"{lo}-{hi}"
+    elif form == 1:
+        rng = f"{lo}-{hi}:{r.choice([2, 3])}"
+    else:
+        rng = sorted(set(r.sample(range(lo, hi + 1), min(hi - lo + 1, r.randint(1, 8)))))
+    return {
+        "name": name,
+        "type": "CHUNK[INT]",
+        "range": rng,
+        "chunks": {
+            "defaultTaskCount": r.choice([1, 2, 3, 4, 7]),
+            "rangeConstraint": "NONCONTIGUOUS",
+        },
+    }
+
+
 def _job_param(r: random.Random, name: str) -> dict[str, Any]:
     kind = r.choice(["INT", "FLOAT", "STRING", "PATH", "STRING", "INT"])
     p: dict[str, Any] = {"name": name, "type": kind}
@@ -143,8 +168,13 @@ def _job_param(r: random.Random, name: str) -> dict[str, Any]:
 def template(r: random.Random) -> dict[str, Any]:
     params = [_job_param(r, f"P{i}") for i in range(r.randint(0, 4))]
     steps = []
+    chunked = False
     for s in range(r.randint(1, 3)):
         tps = [_task_param(r, f"T{i}") for i in range(r.randint(0, 3))]
+        step_chunked = r.random() < 0.15
+        if step_chunked:
+            tps.append(_chunk_param(r, f"T{len(tps)}"))
+            chunked = True
         args = [f"{{{{Param.{p['name']}}}}}" for p in params]
         args += [f"{{{{Task.Param.{t['name']}}}}}" for t in tps]
         step: dict[str, Any] = {
@@ -153,7 +183,7 @@ def template(r: random.Random) -> dict[str, Any]:
         }
         if tps:
             space: dict[str, Any] = {"taskParameterDefinitions": tps}
-            if len(tps) > 1 and r.random() < 0.5:
+            if len(tps) > 1 and not step_chunked and r.random() < 0.5:
                 names = [t["name"] for t in tps]
                 r.shuffle(names)
                 if r.random() < 0.5:
@@ -171,6 +201,8 @@ def template(r: random.Random) -> dict[str, Any]:
         "name": r.choice(["J", "Job é", "j" * 64]),
         "steps": steps,
     }
+    if chunked:
+        doc["extensions"] = ["TASK_CHUNKING"]
     if params:
         doc["parameterDefinitions"] = params
     return doc

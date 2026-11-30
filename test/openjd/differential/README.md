@@ -22,7 +22,7 @@ Error text is recorded but not compared.
 | `openjd-specifications/samples/v2023-09` | the published samples |
 | `openjd-specifications/conformance-tests/*/*/{job_templates,env_templates}` | valid and `.invalid` templates |
 | `openjd-specifications/conformance-tests/*/*/jobs/*.test.yaml` | templates with their own parameter values and environments |
-| `_generate.py` | seeded, nearly valid templates: number spellings, non-ASCII lengths, descending ranges, edge PATHs, combinations |
+| `_generate.py` | seeded, nearly valid templates: number spellings, non-ASCII lengths, descending ranges, edge PATHs, combinations, NONCONTIGUOUS chunks |
 
 The specifications checkout comes from `OPENJD_SPECIFICATIONS_DIR` or from a
 sibling `../openjd-specifications`.
@@ -30,8 +30,8 @@ sibling `../openjd-specifications`.
 ## Known differences
 
 `known_differences.yaml` lists each known class. It names the side that the
-specification or the conformance corpus says is wrong, and the matchers for
-the class.
+specification or the conformance corpus says is wrong (or both), and the
+matchers for the class.
 
 - A difference that no class matches is NEW, and the tests fail.
 - A class that no case shows any more is stale, and the tests fail.
