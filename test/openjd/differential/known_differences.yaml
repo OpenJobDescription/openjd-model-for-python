@@ -5,7 +5,7 @@
 # openjd.model._v1 (Rust-backed). See _known.py for the matcher format.
 #
 # wrong: the side the specification or the conformance corpus says is wrong
-#   (v0, v1), or "spec" when the specification does not decide.
+#   (v0, v1, both), or "spec" when the specification does not decide.
 # Delete a class when the two sides agree again: the corpus test fails while
 # a class matches no case, so a stale entry cannot hide a new difference.
 classes:
@@ -83,6 +83,32 @@ classes:
     wrong: spec
     match:
       - v0: "E\\+"
+
+  # The next 2 classes come before range-expr-spelling: its patterns match any
+  # two range texts, plain integers too, and the first class that matches wins.
+  noncontiguous-chunk-split:
+    title: a NONCONTIGUOUS CHUNK[INT]; v0 and v1 give the leftover values to other chunks (10 values at 3 - v0 3,2,3,2, v1 3,3,2,2)
+    wrong: spec
+    evidence: Template Schemas 3.4.1.5 sets the chunk size and form but not which chunks take the leftover values
+    match:
+      - kind: value
+        task_param: '"rangeConstraint": "NONCONTIGUOUS"'
+        values: differ
+
+  int-2^63:
+    title: an INT value of 2^63; v0 keeps 9223372036854775808, v1 clamps it to 9223372036854775807
+    wrong: both
+    evidence: Expression Language 1.2.1 types int as a 64-bit signed integer (-2^63 to 2^63-1), so both sides should refuse 2^63
+    match:
+      - v0: "^9223372036854775808$"
+        v1: "^9223372036854775807$"
+      # with maxValue 2^63-1: v0 refuses the default, v1 clamps it and goes on
+      - stage: "decode>ok"
+        template: "(?<![-0-9])9223372036854775808"
+        v0: "default: Value larger than maxValue"
+      - stage: "decode>create_job"
+        template: "(?<![-0-9])9223372036854775808"
+        v0: "default: Value larger than maxValue"
 
   range-expr-spelling:
     title: a RANGE_EXPR value or chunk; v0 keeps the written form, v1 a canonical form
