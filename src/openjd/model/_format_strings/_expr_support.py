@@ -164,10 +164,6 @@ def parse_expr_or_raise(expr: str) -> Any:
         raise _ModelExpressionError(str(exc))
 
 
-# Functions only a host context provides (RFC 0005).
-HOST_CONTEXT_FUNCTIONS = frozenset({"apply_path_mapping"})
-
-
 def _static_validation_profile(host_context: bool = True) -> ExprProfile:
     """Profile for static (parse-time) expression validation.
 

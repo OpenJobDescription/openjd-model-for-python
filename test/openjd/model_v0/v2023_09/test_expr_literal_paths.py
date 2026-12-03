@@ -165,6 +165,48 @@ class TestTemplateScopeLiteralPathsAreCheckedAtDecode:
         )
 
 
+class TestHostFunctionsInATemplateScopeLet:
+    """A step ``let`` is evaluated at job creation, where no host context exists.
+    v0 refuses ``apply_path_mapping`` in one at decode, as it does in a
+    TEMPLATE-scope field, and as v1 does. Before, v0 decoded it and
+    ``create_job`` raised ``Unknown function: 'apply_path_mapping'``. A script
+    ``let`` is host scope, and both decode it (control)."""
+
+    _LET = "z = string(apply_path_mapping('/a'))"
+
+    def test_a_step_let_is_refused_in_v0_and_v1(self) -> None:
+        template = _template(let=[self._LET])
+        assert _v0_error(template) == (
+            "1 validation errors for JobTemplate\nsteps[0] -> let[0]:\n"
+            "\tThe function 'apply_path_mapping' is only available at runtime "
+            "(host context), not at submission time."
+        )
+        assert _v1_error(template).startswith(
+            "1 validation error for JobTemplate\nsteps[0] -> let[0]:\n"
+            "\tInvalid expression in let binding 'z': Unknown function: 'apply_path_mapping'"
+        )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=DecodeValidationError,
+        reason=(
+            "v0 refuses a host-context function in a TEMPLATE-scope let by name, "
+            "even in a branch a literal condition rules out; v1 folds the "
+            "condition first and decodes it. A job name already differed this way."
+        ),
+    )
+    def test_a_dead_branch_decodes_as_in_v1(self) -> None:
+        template = _template(let=["z = 'a' if True else string(apply_path_mapping('/a'))"])
+        decode_job_template_v1(template=template, supported_extensions=_EXTS)
+        decode_job_template(template=template, supported_extensions=_EXTS)
+
+    def test_control_a_script_let_decodes_in_v0_and_v1(self) -> None:
+        template = _template()
+        template["steps"][0]["script"]["let"] = [self._LET]
+        decode_job_template(template=template, supported_extensions=_EXTS)
+        decode_job_template_v1(template=template, supported_extensions=_EXTS)
+
+
 class TestHostScopeLiteralPathsAreLeftUnresolved:
     """In a host-scope field a literal path stays unresolved at decode in v0 and v1
     since openjd-expr 0.18.0 (openjd-rs#611), so it is not read as a POSIX path.

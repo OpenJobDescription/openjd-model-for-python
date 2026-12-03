@@ -206,8 +206,11 @@ class TestUnresolvedHostContextPathFunctions:
     def test_default_profile_still_folds(self) -> None:
         assert evaluate_expression("path('/a/b').name").item() == "b"
         assert evaluate_expression("with_number('f_#.exr', 3)").item() == "f_3.exr"
-        with pytest.raises(ExpressionError, match=r"Cannot convert 'C:\\a\\5' to int"):
-            evaluate_expression(r"int(path('C:\\a\\5').name)")
+        # A relative POSIX-style literal has the same name on every host, so
+        # this fails the same way on Windows, where the default profile reads
+        # a literal path in the host's format.
+        with pytest.raises(ExpressionError, match=r"Cannot convert 'b' to int"):
+            evaluate_expression("int(path('a/b').name)")
 
     def test_signature_errors_still_raise(self) -> None:
         with pytest.raises(ExpressionError) as excinfo:

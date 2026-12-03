@@ -127,9 +127,10 @@ def test_chunk_int_task_value_must_be_a_range(tmp_path: Path, value: Any, messag
 def test_a_path_task_value_binds_raw_param_as_a_string(tmp_path: Path) -> None:
     status, out = _run_task(
         tmp_path,
-        {"P": {"type": "PATH", "value": ExprValue("/a/b", type="path")}},
+        # A one-component relative path renders the same in every path format.
+        {"P": {"type": "PATH", "value": ExprValue("ab", type="path")}},
         "{{Task.Param.P}}",
         "{{ Task.RawParam.P.upper() }}",
     )
     assert (status.state, status.fail_message) == (ActionState.SUCCESS, None)
-    assert out == "/a/b|/A/B"
+    assert out == "ab|AB"

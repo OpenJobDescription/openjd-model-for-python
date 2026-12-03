@@ -836,23 +836,25 @@ class TestTypeDepthLimit:
         from openjd.expr import ExpressionError
 
         t = self._deepest_list()
-        with pytest.raises(ExpressionError, match="Type nesting depth"):
+        with pytest.raises(ExpressionError, match=r"^Type nesting depth exceeded limit \(64\)$"):
             ExprType(TypeCode.LIST, [t])
-        with pytest.raises(ExpressionError, match="Type nesting depth"):
+        with pytest.raises(ExpressionError, match=r"^Type nesting depth exceeded limit \(64\)$"):
             ExprType("list", [t])
-        with pytest.raises(ExpressionError, match="Type nesting depth"):
+        with pytest.raises(ExpressionError, match=r"^Type nesting depth exceeded limit \(64\)$"):
             ExprType.union([t, STRING])
-        with pytest.raises(ExpressionError, match="Type nesting depth"):
+        with pytest.raises(ExpressionError, match=r"^Type nesting depth exceeded limit \(64\)$"):
             t.nullable()
 
     def test_substitute_refuses(self) -> None:
         from openjd.expr import ExpressionError
 
         generic = ExprType(TypeCode.LIST, [ExprType("T")])
-        with pytest.raises(ExpressionError, match="Type nesting depth"):
+        with pytest.raises(ExpressionError, match=r"^Type nesting depth exceeded limit \(64\)$"):
             generic.substitute({TypeCode.TYPEVAR_T: self._deepest_list()})
 
     def test_a_parsed_type_stops_at_ten_levels_of_nesting(self) -> None:
+        """Unchanged by the bump (control)."""
         ExprType("list[" * 10 + "int" + "]" * 10)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError) as excinfo:
             ExprType("list[" * 11 + "int" + "]" * 11)
+        assert str(excinfo.value) == "Type nesting depth exceeded"

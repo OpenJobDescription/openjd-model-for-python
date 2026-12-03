@@ -31,8 +31,11 @@ from openjd.model._v1 import (
 )
 from openjd.model._v1.errors import DecodeValidationError, ModelValidationError
 from openjd.model._v1.template import (
+    Action,
+    EnvironmentActions,
     EnvironmentActivation,
     EnvironmentParameterDefinition,
+    EnvironmentScript,
     ExprField,
     HostRequirements,
     JobIntParameterDefinition,
@@ -119,6 +122,87 @@ class TestOptIn:
         message = str(excinfo.value)
         assert "jobEnvironments[0] -> activation" in message
         assert "steps[1] -> dependencies[0]" in message
+
+
+class TestWithoutTheExtension:
+    """In a template that does not list ENV_PARAMS, an ENV_PARAMS key used to fail
+    at decode with ``DecodeValidationError`` (an unknown field, or for ``[{}]`` a
+    missing ``dependsOn``). Since openjd-model 0.18.0 (openjd-rs#641) the entry
+    decodes and template validation raises ``ModelValidationError`` at the key,
+    which ``except DecodeValidationError`` does not catch."""
+
+    @staticmethod
+    def _template(**fields: Any) -> dict[str, Any]:
+        echo = {"script": {"actions": {"onRun": {"command": "echo"}}}}
+        return {
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "T",
+            "steps": [dict(echo, name="A"), dict(echo, name="S", **fields.pop("step", {}))],
+            **fields,
+        }
+
+    @pytest.mark.parametrize(
+        "dependencies, where, message",
+        [
+            ([{}], "steps[1] -> dependencies[0]", "must have 'dependsOn'."),
+            (
+                [{"dependsOn": "A", "required": True}],
+                "steps[1] -> dependencies[0] -> required",
+                "'required' is permitted only with 'environment', which requires the "
+                "ENV_PARAMS extension.",
+            ),
+            (
+                [{"step": "A"}],
+                "steps[1] -> dependencies[0]",
+                "the 'step' form of a dependency requires the ENV_PARAMS extension.",
+            ),
+            (
+                [{"environment": "E"}],
+                "steps[1] -> dependencies[0]",
+                "the 'environment' form of a dependency requires the ENV_PARAMS extension.",
+            ),
+        ],
+    )
+    def test_a_dependency(self, dependencies: list, where: str, message: str) -> None:
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=self._template(step={"dependencies": dependencies}))
+        assert str(excinfo.value) == (f"1 validation error for JobTemplate\n{where}:\n\t{message}")
+
+    def test_an_environment_field(self) -> None:
+        template = self._template(
+            jobEnvironments=[{"name": "E", "activation": "ALWAYS", "variables": {"A": "b"}}]
+        )
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=template)
+        assert str(excinfo.value) == (
+            "1 validation error for JobTemplate\njobEnvironments[0] -> activation:\n"
+            "\tactivation on an Environment requires the ENV_PARAMS extension."
+        )
+
+    def test_an_environment_template_field(self) -> None:
+        et = {
+            "specificationVersion": "environment-2023-09",
+            "environment": {"name": "E", "exclusiveGroup": "g", "variables": {"A": "b"}},
+        }
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_environment_template(template=et)
+        assert str(excinfo.value) == (
+            "1 validation error for EnvironmentTemplate\nenvironment -> exclusiveGroup:\n"
+            "\texclusiveGroup on an Environment requires the ENV_PARAMS extension."
+        )
+
+    def test_an_unknown_field_lists_the_env_params_keys(self) -> None:
+        template = self._template(
+            jobEnvironments=[{"name": "E", "bogus": 1, "variables": {"A": "b"}}]
+        )
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_job_template(template=template)
+        assert str(excinfo.value) == (
+            "'jobtemplate-2023-09' failed checks: jobEnvironments[0] -> bogus: "
+            "unknown field `bogus`, expected one of `name`, `description`, "
+            "`envParameterDefinitions`, `activation`, `hostRequirements`, `enableIf`, "
+            "`exclusiveGroup`, `script`, `variables`"
+        )
 
 
 class TestEnvironmentFields:
@@ -236,6 +320,22 @@ class TestStepDependency:
         with pytest.raises(TypeError, match="unhashable"):
             hash(a)
 
+    @pytest.mark.parametrize(
+        "dep",
+        [
+            StepDependency(step="A"),
+            StepDependency(depends_on="A"),
+            StepDependency(environment="E", required=False),
+            StepDependency(environment="E", enable_if=ExprField(None), parameters={}),
+        ],
+    )
+    def test_every_form_pickles(self, dep: StepDependency) -> None:
+        assert pickle.loads(pickle.dumps(dep)) == dep
+
+    def test_required_is_none_when_absent(self) -> None:
+        dep = StepDependency(environment="E")
+        assert dep.required is None and dep.is_required() is True
+
     def test_a_str_with_braces_must_parse(self) -> None:
         with pytest.raises(ExpressionError, match="Braces mismatch"):
             StepDependency(environment="E", parameters={"A": "a{{b"})
@@ -273,9 +373,11 @@ class TestExprField:
         with pytest.raises(TypeError):
             ExprField(value)
 
-    def test_a_non_finite_float_is_refused(self) -> None:
-        with pytest.raises(ValueError):
-            ExprField(float("nan"))
+    @pytest.mark.parametrize("value", ["nan", "inf", "-inf"])
+    def test_a_non_finite_float_is_refused(self, value: str) -> None:
+        with pytest.raises(ValueError) as excinfo:
+            ExprField(float(value))
+        assert str(excinfo.value) == "an ExprField float must be finite"
 
     @pytest.mark.parametrize("value", [2**63, 2**64 - 1])
     def test_an_int_that_decoding_refuses_is_refused(self, value: int) -> None:
@@ -356,13 +458,22 @@ class TestTemplateEnvironmentConstructor:
     def test_every_field_and_pickle(self) -> None:
         env = TemplateEnvironment(
             name="E",
+            description="d",
             activation=EnvironmentActivation.ALWAYS,
             host_requirements=HostRequirements(),
             enable_if=ExprField(False),
             exclusive_group="g",
             variables={"A": FormatString("b")},
+            script=EnvironmentScript(
+                actions=EnvironmentActions(on_enter=Action(command=FormatString("echo")))
+            ),
         )
         loaded = pickle.loads(pickle.dumps(env))
+        assert (loaded.name, loaded.description) == ("E", "d")
+        assert {k: v.raw() for k, v in (loaded.variables or {}).items()} == {"A": "b"}
+        assert loaded.script is not None
+        on_enter = loaded.script.actions.on_enter
+        assert on_enter is not None and on_enter.command.raw() == "echo"
         assert loaded.activation is EnvironmentActivation.ALWAYS
         assert loaded.enable_if == ExprField(False)
         assert loaded.exclusive_group == "g"
@@ -391,12 +502,13 @@ class TestTemplateEnvironmentConstructor:
         [
             ("", "Description should have at least 1 character"),
             ("a\x01b", "Description contains control characters"),
-            ("x" * 2049, "2048"),
+            ("x" * 2049, "Description exceeds 2048 characters"),
         ],
     )
     def test_description_is_checked(self, description: str, message: str) -> None:
-        with pytest.raises(DecodeValidationError, match=message):
+        with pytest.raises(DecodeValidationError) as excinfo:
             TemplateEnvironment(name="E", description=description)
+        assert str(excinfo.value) == message
 
     def test_newline_tab_and_carriage_return_are_allowed(self) -> None:
         assert TemplateEnvironment(name="E", description="a\n\t\rb").description == "a\n\t\rb"
