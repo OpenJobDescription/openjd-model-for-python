@@ -31,9 +31,10 @@
 //! warrant a follow-up commit); calling `.user_interface` returns
 //! ``None`` for now.
 //!
-//! Pickle is supported via `_reconstruct_kwargs`. The dispatch
-//! helper at the bottom of this file produces the right pyclass
-//! variant from a `JobParameterDefinition` enum.
+//! Each pickles through its template form (`param_def_json`) and
+//! `_reconstruct_job_parameter_definition`. The dispatch helper at the
+//! bottom of this file produces the right pyclass variant from a
+//! `JobParameterDefinition` enum.
 
 use pyo3::prelude::*;
 use pyo3::types::PyList;
@@ -144,6 +145,12 @@ impl PyJobStringParameterDefinition {
         self.max_length()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::STRING(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobStringParameterDefinition(name={:?})",
@@ -240,6 +247,12 @@ impl PyJobIntParameterDefinition {
         self.max_value()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::INT(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobIntParameterDefinition(name={:?})",
@@ -332,6 +345,12 @@ impl PyJobFloatParameterDefinition {
     #[pyo3(name = "maxValue")]
     fn max_value_camel(&self) -> Option<f64> {
         self.max_value()
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::FLOAT(self.inner.clone()))
     }
 
     fn __repr__(&self) -> String {
@@ -447,6 +466,12 @@ impl PyJobPathParameterDefinition {
         self.data_flow()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::PATH(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobPathParameterDefinition(name={:?})",
@@ -503,6 +528,12 @@ impl PyJobBoolParameterDefinition {
     #[getter]
     fn default(&self) -> Option<bool> {
         self.inner.default.as_ref().map(|b| b.0)
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::BOOL(self.inner.clone()))
     }
 
     fn __repr__(&self) -> String {
@@ -585,6 +616,12 @@ impl PyJobRangeExprParameterDefinition {
         self.max_length()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::RANGE_EXPR(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobRangeExprParameterDefinition(name={:?})",
@@ -663,6 +700,12 @@ impl PyJobListStringParameterDefinition {
     #[pyo3(name = "maxLength")]
     fn max_length_camel(&self) -> Option<usize> {
         self.max_length()
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::LIST_STRING(self.inner.clone()))
     }
 
     fn __repr__(&self) -> String {
@@ -767,6 +810,12 @@ impl PyJobListPathParameterDefinition {
         self.data_flow()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::LIST_PATH(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobListPathParameterDefinition(name={:?})",
@@ -848,6 +897,12 @@ impl PyJobListIntParameterDefinition {
     #[pyo3(name = "maxLength")]
     fn max_length_camel(&self) -> Option<usize> {
         self.max_length()
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::LIST_INT(self.inner.clone()))
     }
 
     fn __repr__(&self) -> String {
@@ -933,6 +988,12 @@ impl PyJobListFloatParameterDefinition {
         self.max_length()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::LIST_FLOAT(self.inner.clone()))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "JobListFloatParameterDefinition(name={:?})",
@@ -1014,6 +1075,12 @@ impl PyJobListBoolParameterDefinition {
     #[pyo3(name = "maxLength")]
     fn max_length_camel(&self) -> Option<usize> {
         self.max_length()
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(py, &JobParameterDefinition::LIST_BOOL(self.inner.clone()))
     }
 
     fn __repr__(&self) -> String {
@@ -1098,6 +1165,15 @@ impl PyJobListListIntParameterDefinition {
     #[pyo3(name = "maxLength")]
     fn max_length_camel(&self) -> Option<usize> {
         self.max_length()
+    }
+
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        reduce_job_param_def(
+            py,
+            &JobParameterDefinition::LIST_LIST_INT(self.inner.clone()),
+        )
     }
 
     fn __repr__(&self) -> String {
@@ -1196,4 +1272,38 @@ pub(crate) fn job_param_defs_to_py<'py>(
             Ok(Some(py_list))
         }
     }
+}
+
+/// `__reduce__` for every `Job*ParameterDefinition`: the reconstruct helper
+/// and the definition's template form as JSON text.
+fn reduce_job_param_def<'py>(
+    py: Python<'py>,
+    def: &JobParameterDefinition,
+) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+    let helper = py
+        .import("openjd._openjd_rs")?
+        .getattr("_reconstruct_job_parameter_definition")?;
+    Ok((
+        helper,
+        (super::param_def_json::job_param_def_to_json(def).to_string(),),
+    ))
+}
+
+/// Pickle helper: decode a `Job*ParameterDefinition` from the template
+/// form `__reduce__` wrote.
+#[cfg_attr(
+    feature = "stub-gen",
+    gen_stub_pyfunction(module = "openjd._openjd_rs")
+)]
+#[pyfunction]
+pub(crate) fn _reconstruct_job_parameter_definition(
+    py: Python<'_>,
+    json: &str,
+) -> PyResult<Py<PyAny>> {
+    let def: JobParameterDefinition = serde_json::from_str(json).map_err(|e| {
+        pyo3::exceptions::PyValueError::new_err(format!(
+            "Failed to unpickle a job parameter definition: {e}"
+        ))
+    })?;
+    Ok(job_param_def_to_py(py, &def)?.unbind())
 }

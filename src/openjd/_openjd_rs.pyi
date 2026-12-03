@@ -568,8 +568,7 @@ class EnvironmentParameterDefinition:
     raises `DecodeValidationError` for one that does not decode. It checks
     only the decode; template validation checks the rest.
 
-    It does not pickle, since the `JobParameterDefinition` it holds does
-    not.
+    It pickles through its template form.
     """
 
     @property
@@ -609,6 +608,11 @@ class EnvironmentParameterDefinition:
         """
 
     def __new__(cls, definition: dict) -> EnvironmentParameterDefinition: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1382,6 +1386,11 @@ class JobBoolParameterDefinition:
     def user_interface(self) -> typing.Optional[BoolUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[BoolUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1410,6 +1419,11 @@ class JobFloatParameterDefinition:
     def user_interface(self) -> typing.Optional[FloatUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[FloatUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1438,6 +1452,11 @@ class JobIntParameterDefinition:
     def user_interface(self) -> typing.Optional[IntUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[IntUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1462,6 +1481,11 @@ class JobListBoolParameterDefinition:
     def user_interface(self) -> typing.Optional[ListSimpleUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[ListSimpleUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1486,6 +1510,11 @@ class JobListFloatParameterDefinition:
     def user_interface(self) -> typing.Optional[ListFloatUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[ListFloatUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1510,6 +1539,11 @@ class JobListIntParameterDefinition:
     def user_interface(self) -> typing.Optional[ListIntUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[ListIntUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1534,6 +1568,11 @@ class JobListListIntParameterDefinition:
     def user_interface(self) -> typing.Optional[HiddenOnlyUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[HiddenOnlyUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1566,6 +1605,11 @@ class JobListPathParameterDefinition:
     def user_interface(self) -> typing.Optional[ListPathUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[ListPathUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1590,6 +1634,11 @@ class JobListStringParameterDefinition:
     def user_interface(self) -> typing.Optional[ListSimpleUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[ListSimpleUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1694,6 +1743,11 @@ class JobPathParameterDefinition:
     def user_interface(self) -> typing.Optional[PathUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[PathUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1718,6 +1772,11 @@ class JobRangeExprParameterDefinition:
     def user_interface(self) -> typing.Optional[RangeExprUserInterface]: ...
     @property
     def userInterface(self) -> typing.Optional[RangeExprUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -1751,6 +1810,11 @@ class JobStringParameterDefinition:
 
     @property
     def userInterface(self) -> typing.Optional[StringUserInterface]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[builtins.str]]:
+        r"""
+        Pickle support, through the template form of the definition.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -3223,10 +3287,8 @@ class TemplateEnvironment:
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]:
         r"""
-        Pickle support. An Environment with a non-empty
-        `env_parameter_definitions` raises `TypeError`, since an
-        `EnvironmentParameterDefinition` does not pickle; every other field,
-        and an empty list, round-trips.
+        Pickle support. Every field round-trips, `env_parameter_definitions`
+        included.
         """
 
 @typing.final
@@ -4043,6 +4105,20 @@ class TypeCode(enum.Enum):
         Pickle support — round-trips through the variant name.
         """
 
+def _reconstruct_environment_parameter_definition(
+    json: builtins.str,
+) -> EnvironmentParameterDefinition:
+    r"""
+    Pickle helper: decode an `EnvironmentParameterDefinition` from the
+    template form `__reduce__` wrote.
+    """
+
+def _reconstruct_job_parameter_definition(json: builtins.str) -> typing.Any:
+    r"""
+    Pickle helper: decode a `Job*ParameterDefinition` from the template
+    form `__reduce__` wrote.
+    """
+
 def _reconstruct_serialized_symtab(json: builtins.str) -> SerializedSymbolTable:
     r"""
     Pickle helper — module-level free function so pickled bytes
@@ -4092,7 +4168,11 @@ def create_environment(
 
     Values other than PATH and LIST[PATH] are converted to their declared
     type, as a `Session` converts job parameter values; one that does not
-    convert raises `ValueError`.
+    convert raises `ValueError`. Every parameter the template declares needs
+    a value (the `preprocess_job_parameters` `dict` fills in defaults), or
+    `ValueError` names the missing ones. Give the `Session` the same values:
+    the Environment reads `Param.*` of a PATH parameter from the Session and
+    `RawParam.*` from this table.
     """
 
 def create_job(

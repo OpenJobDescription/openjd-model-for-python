@@ -194,6 +194,11 @@ fn openjd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyEnvironmentActivation>()?;
     m.add_class::<PyExprField>()?;
     m.add_class::<PyEnvironmentParameterDefinition>()?;
+    m.add_function(wrap_pyfunction!(
+        _reconstruct_environment_parameter_definition,
+        m
+    )?)?;
+    m.add_function(wrap_pyfunction!(_reconstruct_job_parameter_definition, m)?)?;
     // JobParameterDefinition variants (template-time)
     m.add_class::<PyJobStringParameterDefinition>()?;
     m.add_class::<PyJobIntParameterDefinition>()?;

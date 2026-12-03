@@ -8,6 +8,7 @@ pub(crate) mod env_params;
 pub(crate) mod errors;
 pub(crate) mod job;
 pub(crate) mod job_param_defs;
+pub(crate) mod param_def_json;
 pub(crate) mod profile;
 pub(crate) mod step_dependency_graph;
 pub(crate) mod step_param_space;
@@ -32,7 +33,8 @@ pub(crate) use decode::{
     decode_job_template_str,
 };
 pub(crate) use env_params::{
-    PyEnvironmentActivation, PyEnvironmentParameterDefinition, PyExprField,
+    _reconstruct_environment_parameter_definition, PyEnvironmentActivation,
+    PyEnvironmentParameterDefinition, PyExprField,
 };
 pub(crate) use errors::{PyDecodeValidationError, PyModelValidationError, PyUnsupportedSchema};
 pub(crate) use job::{
@@ -41,12 +43,12 @@ pub(crate) use job::{
     PyJobParameter, PyStep, PyStepActions, PyStepDependency, PyStepParameterSpace, PyStepScript,
 };
 pub(crate) use job_param_defs::{
-    PyJobBoolParameterDefinition, PyJobFloatParameterDefinition, PyJobIntParameterDefinition,
-    PyJobListBoolParameterDefinition, PyJobListFloatParameterDefinition,
-    PyJobListIntParameterDefinition, PyJobListListIntParameterDefinition,
-    PyJobListPathParameterDefinition, PyJobListStringParameterDefinition,
-    PyJobPathParameterDefinition, PyJobRangeExprParameterDefinition,
-    PyJobStringParameterDefinition,
+    _reconstruct_job_parameter_definition, PyJobBoolParameterDefinition,
+    PyJobFloatParameterDefinition, PyJobIntParameterDefinition, PyJobListBoolParameterDefinition,
+    PyJobListFloatParameterDefinition, PyJobListIntParameterDefinition,
+    PyJobListListIntParameterDefinition, PyJobListPathParameterDefinition,
+    PyJobListStringParameterDefinition, PyJobPathParameterDefinition,
+    PyJobRangeExprParameterDefinition, PyJobStringParameterDefinition,
 };
 pub(crate) use profile::{
     PyCallerLimits, PyModelExtension, PyModelProfile, PySpecificationRevision, PyValidationContext,
