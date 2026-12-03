@@ -247,6 +247,12 @@ def test_white_space_around_a_numeric_parameter_value_is_ignored(tmp_path: Path)
             "Failed to coerce parameter 'Task.RawParam.P': Cannot coerce list[string] to string",
             id="task list",
         ),
+        pytest.param(
+            {},
+            {"P": {"type": "PATH", "value": None}},
+            "Failed to coerce parameter 'Task.RawParam.P': Cannot coerce nulltype to string",
+            id="task None",
+        ),
     ],
 )
 def test_a_path_parameter_value_that_is_not_a_path_fails_the_action(
@@ -270,5 +276,21 @@ def test_a_path_parameter_value_that_is_not_a_path_fails_the_action(
         assert status is not None
         assert (status.state, status.fail_message) == (ActionState.FAILED, message)
         assert session.state == SessionState.READY_ENDING
+    finally:
+        session.cleanup()
+
+
+def test_a_value_that_is_not_an_expr_value_raises_type_error(tmp_path: Path) -> None:
+    """A Python value with no ``ExprValue`` form raises from the call, and no
+    action starts, so the session stays ``READY``."""
+    session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
+    try:
+        with pytest.raises(TypeError) as excinfo:
+            session.run_task(
+                step_script=_step_script(_python("")),
+                task_parameter_values={"P": {"type": "PATH", "value": Path("/a")}},
+            )
+        assert str(excinfo.value) == "Cannot convert PosixPath to ExprValue"
+        assert session.state == SessionState.READY
     finally:
         session.cleanup()
