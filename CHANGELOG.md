@@ -1,3 +1,32 @@
+## 0.15.0 (2026-12-03)
+
+
+### Features
+* Bump the bindings to openjd-expr 0.18.1, openjd-model 0.18.0 and openjd-sessions 0.12.1 ([`5c14183`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5c14183d1193f3ba88c4ea8aab4e35f31c4b84af))
+
+### Bug Fixes
+* Check a v0 TEMPLATE-scope expression that reads a let name, and tighten a create_environment test ([`bc2a8eb`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/bc2a8eb5ad1727e2edc59ef5d088bf7fedfc6af1))
+* Pickle parameter definitions, and refuse a missing value in create_environment ([`8b7a4e8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/8b7a4e826812bb6f01bd68521550c8069cbf72de))
+* Convert create_environment's parameter values to their types, and read every caller dict as a snapshot ([`04cb261`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/04cb2619c375cfc18456a5dfe0bfdc4cd84bde3c))
+* Let a wrap hook in an Environment Template read its own parameters again ([`376d71f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/376d71f182d3302a5c0f6efc5f6f7e8f0060534f))
+* Fix the first round of PR review findings: a panic, a duplicate v0 error, and spec sentences ([`69b99fc`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/69b99fce4d0d4770d342bb80005e54aad93e4aaf))
+* Refuse a host function in a v0 step let, and tighten the bump's tests ([`3c127cd`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/3c127cd9e1774c2743356a3ff57083af1aeef49e))
+* Pin the openjd-rs 0.18 bump's visible changes, and fix what review found ([`e158e1f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/e158e1fb8549a8b96dec0e8f72be743a447ee958))
+* forward Rust session log tags to Python log records (#384) ([`ae39080`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/ae39080ebfd071a8cd12f2ec80f3898459523a74))
+* Refuse a second cancel, and bound every cancel-token wait ([`cf1e387`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/cf1e387eeec816a34e1137bb170d7b29a2a4d6a5))
+* Wait out the cancel-token gap from any thread but the action's own ([`788c741`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/788c7413517d894b3ce25ea9b3cc7cd06c666e1a))
+* Never wait for the session lock while holding the GIL ([`0ce66a9`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/0ce66a92b33e063b17132080d2996ea286a3808a))
+* Cancel straight after an action starts, and close the binding's other gaps ([`5a87f2b`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5a87f2b74683eebd2c0ec53dda59190b95126c08))
+* Raise the crate's refusal from session actions, and bind clear_ending_only ([`5e56e0e`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5e56e0ecf1c3cb4b975e57331a9056d542365a23))
+* Read LIST[FLOAT] string default items as floats in merged definitions ([`4d9ed22`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/4d9ed22c50178838c6168f8c5c7e9d29d8a8547c))
+* Bump the bindings to openjd-expr 0.15, openjd-model 0.16 and openjd-sessions 0.10 ([`713af01`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/713af0110ff0425c5a055f7adc17286845fe2cc3))
+* Pin the remaining path mapping, session and YAML changes from the bump ([`539455f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/539455f463c5743f759f7b19675e33e13bbcce32))
+* Pin the path length limit, separator and escape changes from the bump ([`cb42782`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/cb42782142e202a73d9f164ee318ec1ddbfb4ddf))
+* Cover more of the openjd-rs crate bump's behavior changes ([`942b571`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/942b571d069bb51c14042ec24cb34882047de1b5))
+* Bump the bindings to openjd-expr 0.14, openjd-model 0.15 and openjd-sessions 0.9 ([`32fbcb2`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/32fbcb259d3ed0ca4fccf49c54c8f50ab2998d5b))
+* update tokio to 1.53.3 for RUSTSEC-2026-0386 ([`2d8246e`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/2d8246e179deec0031c1374ef6f6aaffe370e02b))
+
+
 ## 0.14.0 (2026-10-15)
 
 
