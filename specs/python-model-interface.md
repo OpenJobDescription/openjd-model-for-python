@@ -192,7 +192,10 @@ unresolved (openjd-expr 0.18.0, openjd-rs#611), so
 `{{ int(path('C:\\a\\5').name) }}` decodes there. A TEMPLATE-scope field
 (job `name`, a `timeout`, a range element, a step `let`) is checked
 without a host context, so `{{ int(path('a/b').name) }}` there still
-fails to decode with `Cannot convert 'b' to int`. A host-context function
+fails to decode with `Cannot convert 'b' to int`. That includes an expression
+that reads a step `let` name: v0 checks it with the name as a value of type
+`any`, so `{{ int(path('a/b').name) + n }}` in a `timeout` fails to decode in
+both. A host-context function
 such as `apply_path_mapping` in a TEMPLATE-scope field or step `let` fails
 to decode in both. v0 finds the call by name, so it also refuses one in a
 branch that a literal condition rules out, which v1 decodes. A subscript is checked

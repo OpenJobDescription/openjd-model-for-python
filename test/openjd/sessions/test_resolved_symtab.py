@@ -337,9 +337,11 @@ def test_create_environment_converts_values_to_their_types(
         },
     )
     environment = create_environment(env_template, job_parameter_values={"N": value})
-    session = Session(
-        session_id="s", job_parameter_values={"N": value}, session_root_directory=str(tmp_path)
-    )
+    # The Session has no job parameter values, so `Param.N` can only come from
+    # the table `create_environment` built. Without the keyword this fails
+    # with "Undefined variable: 'Param.N'"; without the conversion it writes
+    # `05` or fails on the arithmetic or the condition.
+    session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
     try:
         session.enter_environment(environment=environment)
         _settle(session)

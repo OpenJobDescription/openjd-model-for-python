@@ -198,7 +198,8 @@ class ExprNode(Node):
         # and resolves method/property access (e.g. Param.File.name on a PATH).
         # Only attempted when ALL accessed prefixes are typed-known, so an
         # unknown-typed symbol (e.g. a `let` name) safely falls back to the
-        # name-only check below rather than risking a wrong-type rejection.
+        # name-only check below rather than risking a wrong-type rejection
+        # (in a TEMPLATE-scope field, after the `any`-typed check below).
         if symbol_types and accessed:
             from ._expr_support import (
                 longest_defined_prefix,
@@ -220,6 +221,25 @@ class ExprNode(Node):
                 )
                 self._check_comprehension_shadowing(symbols)
                 return
+
+        # A TEMPLATE-scope expression that reads a symbol of unknown type (a
+        # `let` name) is still checked without a host context, with each such
+        # symbol as an unresolved value of type `any`, so `int(path('a/b').name)
+        # + n` is refused here as openjd-model refuses it. An `any` value
+        # assumes nothing about the symbol, so only the rest of the expression
+        # can fail. A symbol that is not defined is left to the check below.
+        if no_host and accessed:
+            from ._expr_support import longest_defined_prefix, validate_typed_expression
+
+            prefixes = {longest_defined_prefix(name, symbols) for name in accessed}
+            if None not in prefixes:
+                validate_typed_expression(
+                    self._parsed,
+                    typed_symbols={
+                        p: (symbol_types or {}).get(p, "any") for p in prefixes if p is not None
+                    },
+                    host_context=False,
+                )
 
         # accessed_symbols are the free variable references in full dotted
         # spelling (e.g. "Param.X"); local let-bound names are excluded by the

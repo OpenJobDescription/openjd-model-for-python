@@ -165,6 +165,53 @@ class TestTemplateScopeLiteralPathsAreCheckedAtDecode:
         )
 
 
+class TestATemplateScopeExpressionThatReadsALetName:
+    """A ``let`` name has no declared type, so v0 used to check an expression that
+    reads one by name only, and skipped the TEMPLATE-scope check. The repros below
+    decoded in v0 and ``create_job`` left the timeout unresolved, so the error
+    came only on the worker. v1 evaluates the ``let`` values and refuses them at
+    decode. v0 now checks the expression without a host context, with each
+    untyped name as a value of unknown type."""
+
+    @pytest.mark.parametrize(
+        "expr, message",
+        [
+            pytest.param(_BAD + " + n", "Cannot convert 'b' to int", id="int of a path name"),
+            pytest.param(
+                "path('a/b').parts[5] + n",
+                "Index 5 out of bounds for list of length 2",
+                id="path parts index",
+            ),
+            pytest.param(
+                "int(with_number('f_#',3)) + n",
+                "Cannot convert 'f_3' to int",
+                id="int of with_number",
+            ),
+        ],
+    )
+    def test_a_timeout_is_refused_in_v0_and_v1(self, expr: str, message: str) -> None:
+        template = _template(
+            let=["n = 1"], on_run={"command": "echo", "timeout": "{{ " + expr + " }}"}
+        )
+        v0 = _v0_error(template)
+        assert v0.startswith(
+            "1 validation errors for JobTemplate\n"
+            "steps[0] -> script -> actions -> onRun -> timeout:\n\t"
+        )
+        assert message in v0
+        assert message in _v1_error(template)
+
+    @pytest.mark.parametrize(
+        "expr", ["n + 1", "len(n) if n else 0", "path(n).name", "[x for x in n]", "n.upper()"]
+    )
+    def test_control_an_expression_of_unknown_type_decodes(self, expr: str) -> None:
+        """Nothing about an unknown-typed name is assumed, so these decode in a
+        TEMPLATE-scope step ``let`` that reads an earlier one."""
+        decode_job_template(
+            template=_template(let=["n = 'abc'", "m = " + expr]), supported_extensions=_EXTS
+        )
+
+
 class TestATemplateScopeErrorIsReportedOnce:
     """v0's reference check visits a ``cancelation`` value once per union member
     it could be, so a failing expression in ``notifyPeriodInSeconds`` was
