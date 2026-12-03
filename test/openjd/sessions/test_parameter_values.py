@@ -34,6 +34,8 @@ from openjd._openjd_rs import (
     ExprValue,
     RangeExpr,
     Session,
+    TaskParameterType,
+    TaskParameterValue,
     SessionState,
     deserialize_step,
 )
@@ -136,3 +138,26 @@ def test_a_path_task_value_binds_raw_param_as_a_string(tmp_path: Path) -> None:
     )
     assert (status.state, status.fail_message) == (ActionState.SUCCESS, None)
     assert out == "ab|AB"
+
+
+@pytest.mark.parametrize(
+    "text, written",
+    [
+        pytest.param("1,3,5", "1-5:2", id="stepped run"),
+        pytest.param("1-10:2", "1-9:2", id="end trimmed"),
+        pytest.param("01-05", "1-5", id="leading zeros"),
+        pytest.param("1-5", "1-5", id="N-M kept"),
+    ],
+)
+def test_a_task_parameter_value_for_chunk_int_is_written_in_canonical_form(
+    tmp_path: Path, text: str, written: str
+) -> None:
+    """The form the Deadline Cloud worker agent passes, a ``TaskParameterValue``
+    holding the service's text, is bound the same way as the dict form: in
+    canonical range form, with a canonical ``<N>-<M>`` kept (openjd-rs#638).
+    openjd-sessions 0.10.0 bound the text unchanged, as the pure-Python
+    ``openjd.sessions.Session`` still does."""
+    value = TaskParameterValue(type=TaskParameterType.CHUNK_INT, value=text)
+    status, out = _run_task(tmp_path, {"X": value}, "{{Task.Param.X}}", "{{Task.RawParam.X}}")
+    assert (status.state, status.fail_message) == (ActionState.SUCCESS, None)
+    assert out == f"{written}|{written}"

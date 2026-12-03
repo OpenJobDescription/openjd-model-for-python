@@ -410,6 +410,10 @@ pub(crate) fn py_deserialize_step(step_dict: &Bound<'_, PyDict>) -> PyResult<PyS
 /// That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
 /// wrap hook in an Environment Template that wraps a Job Environment from
 /// `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
+///
+/// Values other than PATH and LIST[PATH] are converted to their declared
+/// type, as a `Session` converts job parameter values; one that does not
+/// convert raises `ValueError`.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -423,7 +427,35 @@ pub(crate) fn py_create_environment(
     let env = match job_parameter_values {
         None => openjd_model::convert_environment(&env_template.inner.environment),
         Some(values) => {
-            let values = crate::sessions::session::extract_job_parameter_values(values)?;
+            let mut values = crate::sessions::session::extract_job_parameter_values(values)?;
+            // A Session converts each non-PATH value to its declared type when
+            // it builds a table from job parameter values, but not the values
+            // of a table an Environment brings with it. Convert them here, as
+            // the Session would, so `{"type": "INT", "value": "05"}` is the
+            // int 5 and not the text "05". PATH and LIST[PATH] stay as given:
+            // openjd-model leaves their `Param.*` out of this table, and the
+            // Session maps them when the Environment is entered.
+            for (name, pv) in values.iter_mut() {
+                use openjd_model::JobParameterType;
+                if matches!(
+                    pv.param_type,
+                    JobParameterType::Path | JobParameterType::ListPath
+                ) {
+                    continue;
+                }
+                pv.value = pv
+                    .value
+                    .clone()
+                    .coerce(
+                        &pv.param_type.expr_type(),
+                        openjd_expr::path_mapping::PathFormat::host(),
+                    )
+                    .map_err(|e| {
+                        pyo3::exceptions::PyValueError::new_err(format!(
+                            "Failed to coerce parameter 'Param.{name}': {e}"
+                        ))
+                    })?;
+            }
             let symtab = openjd_model::build_symbol_table(&values).map_err(model_err_to_py)?;
             openjd_model::convert_environment_with_symtab(
                 &env_template.inner.environment,

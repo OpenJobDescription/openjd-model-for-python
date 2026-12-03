@@ -304,3 +304,61 @@ def test_an_environment_template_wrap_hook_sees_its_own_parameters(tmp_path: Pat
         assert out.read_text() == "wrap|pv\n"
     finally:
         session.cleanup()
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [
+        pytest.param({"type": "INT", "value": "05"}, "5|6", id="INT string"),
+        pytest.param({"type": "BOOL", "value": "false"}, "false|off", id="BOOL string"),
+    ],
+)
+def test_create_environment_converts_values_to_their_types(
+    tmp_path: Path, value: dict[str, Any], expected: str
+) -> None:
+    """``create_environment(job_parameter_values=...)`` converts each value to
+    its declared type, as a Session does for job parameter values. A Session
+    does not convert the values of a table an Environment brings, so ``"05"``
+    for an INT used to reach the action as the text ``05``, and arithmetic on
+    it failed."""
+    out = tmp_path / "out.txt"
+    ptype = value["type"]
+    second = "{{ Param.N + 1 }}" if ptype == "INT" else "{{ 'on' if Param.N else 'off' }}"
+    env_template = decode_environment_template(
+        supported_extensions=["EXPR"],
+        template={
+            "specificationVersion": "environment-2023-09",
+            "extensions": ["EXPR"],
+            "parameterDefinitions": [{"name": "N", "type": ptype}],
+            "environment": {
+                "name": "E",
+                "script": {"actions": {"onEnter": _writer(out, "{{ Param.N }}", second)}},
+            },
+        },
+    )
+    environment = create_environment(env_template, job_parameter_values={"N": value})
+    session = Session(
+        session_id="s", job_parameter_values={"N": value}, session_root_directory=str(tmp_path)
+    )
+    try:
+        session.enter_environment(environment=environment)
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == expected + "\n"
+    finally:
+        session.cleanup()
+
+
+def test_create_environment_refuses_a_value_that_does_not_convert() -> None:
+    env_template = decode_environment_template(
+        template={
+            "specificationVersion": "environment-2023-09",
+            "parameterDefinitions": [{"name": "N", "type": "INT"}],
+            "environment": {"name": "E", "variables": {"V": "{{Param.N}}"}},
+        },
+    )
+    with pytest.raises(ValueError) as excinfo:
+        create_environment(
+            env_template, job_parameter_values={"N": {"type": "INT", "value": "abc"}}
+        )
+    assert str(excinfo.value).startswith("Failed to coerce parameter 'Param.N': ")

@@ -290,10 +290,16 @@ Job Environment needs one: build it with
 A CHUNK[INT] task value must be a `RangeExpr` or a string in
 range-expression form. The session binds `Task.Param.<name>` and
 `Task.RawParam.<name>` to that range, written in canonical form except
-that a string `<N>-<M>` is kept, so `"6,5"` is `5,6` and `Task.Param.X[1]` and
+that a string `<N>-<M>` already in canonical form is kept (`"01-05"` is
+`1-5`), so `"6,5"` is `5,6` and `Task.Param.X[1]` and
 `max(Task.Param.X)` work. A `RangeExpr` is written as `str(RangeExpr)`, so
 `RangeExpr("1-2")` binds `1,2`. Any other value, such as `5`, `[1, 2]` or
 `"abc"`, fails the task (openjd-rs#638 in openjd-sessions 0.12.1). A
+`TaskParameterValue(type=TaskParameterType.CHUNK_INT, value=...)`, the form the
+Deadline Cloud worker agent passes, is bound this way too. The pure-Python
+`openjd.sessions.Session` binds the text unchanged, so a caller that runs both
+writes a non-canonical chunk, such as `1,3,5` (`1-5:2` here), differently in
+each. A
 PATH task value given as a path `ExprValue` binds
 `Task.RawParam.<name>` as a string; the same value for a job parameter
 still binds `RawParam.<name>` as a path (a strict xfail in
