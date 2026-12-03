@@ -1011,7 +1011,10 @@ impl PyStepParameterSpace {
     ) -> PyResult<Self> {
         let mut defs = serde_json::Map::new();
         if let Some(dict) = taskParameterDefinitions {
-            for (key, val) in dict.iter() {
+            // A snapshot: reading a definition can run user code that
+            // changes the dict, and PyO3's live dict iterator panics then.
+            for item in dict.items().iter() {
+                let (key, val): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
                 let name: String = key.extract()?;
                 let value = task_param_def_from_dict(py, &val)?;
                 defs.insert(name, value);

@@ -23,7 +23,10 @@ pub(crate) struct PySymbolTable {
 
 pub(crate) fn dict_to_symtab(dict: &Bound<'_, PyDict>) -> PyResult<SymbolTable> {
     let mut st = SymbolTable::new();
-    for (key, value) in dict.iter() {
+    // A snapshot: converting a value can run user code that changes the dict,
+    // and PyO3's live dict iterator panics on a size change.
+    for item in dict.items().iter() {
+        let (key, value): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let k: String = key.extract()?;
         if let Ok(sub_dict) = value.cast::<PyDict>() {
             let sub = dict_to_symtab(sub_dict)?;
@@ -425,7 +428,9 @@ pub(crate) fn build_symbol_table(
         .map(PathFormat::from)
         .unwrap_or_else(PathFormat::host);
     let mut st = SymbolTable::new();
-    for (key, value) in values.iter() {
+    // A snapshot, as in `dict_to_symtab`.
+    for item in values.items().iter() {
+        let (key, value): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let dotted: String = key.extract()?;
         let target: Option<ExprType> = match types {
             Some(t) => match t.get_item(dotted.as_str())? {

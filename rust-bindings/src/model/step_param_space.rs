@@ -30,7 +30,10 @@ fn task_param_set_to_py(py: Python<'_>, params: &TaskParameterSet) -> PyResult<P
 
 fn extract_task_parameter_set(dict: &Bound<'_, PyDict>) -> PyResult<TaskParameterSet> {
     let mut result = TaskParameterSet::new();
-    for (key, val) in dict.iter() {
+    // A snapshot: `getattr("type")` can run user code that changes the dict,
+    // and PyO3's live dict iterator panics on a size change.
+    for item in dict.items().iter() {
+        let (key, val): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let name: String = key.extract()?;
         if let Ok(type_attr) = val.getattr("type") {
             // Resolve the parameter type's spec string. Try `as_str()` first

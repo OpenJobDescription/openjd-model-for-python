@@ -2045,6 +2045,16 @@ an Environment Template with wrap hooks that wraps a Job Environment from
 Environment is entered with its own table, and the hook no longer sees the
 session's job parameter values.
 
+Each value other than PATH and LIST[PATH] is converted to its declared type,
+as a Session does with the values of its job parameters, so `{"type": "INT", "value":
+"05"}` is the int `5`. A value that does not convert raises `ValueError`
+(`Failed to coerce parameter 'Param.N': ...`). PATH and LIST[PATH] values are
+left out of the table's `Param.*`, as openjd-model does, and the Session maps
+them from its own job parameter values when the Environment is entered. The
+table replaces the session's values for the other parameters: a parameter
+left out of `job_parameter_values` is undefined in the Environment even when
+the Session has it.
+
 ### `_openjd_rs.deserialize_step`
 
 Reconstruct a job-side ``Step`` from the wire-protocol dict shape

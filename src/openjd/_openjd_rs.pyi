@@ -4089,6 +4089,10 @@ def create_environment(
     That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
     wrap hook in an Environment Template that wraps a Job Environment from
     `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
+
+    Values other than PATH and LIST[PATH] are converted to their declared
+    type, as a `Session` converts job parameter values; one that does not
+    convert raises `ValueError`.
     """
 
 def create_job(
