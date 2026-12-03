@@ -290,7 +290,8 @@ def test_a_value_that_is_not_an_expr_value_raises_type_error(tmp_path: Path) -> 
                 step_script=_step_script(_python("")),
                 task_parameter_values={"P": {"type": "PATH", "value": Path("/a")}},
             )
-        assert str(excinfo.value) == "Cannot convert PosixPath to ExprValue"
+        # PosixPath or WindowsPath, depending on the host.
+        assert str(excinfo.value) == f"Cannot convert {type(Path('/a')).__name__} to ExprValue"
         assert session.state == SessionState.READY
     finally:
         session.cleanup()
