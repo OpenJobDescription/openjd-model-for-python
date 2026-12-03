@@ -4067,7 +4067,9 @@ def build_symbol_table(
     PATH-typed values are interpreted (defaults to the host OS).
     """
 
-def create_environment(env_template: EnvironmentTemplate) -> Environment:
+def create_environment(
+    env_template: EnvironmentTemplate, *, job_parameter_values: typing.Optional[dict] = None
+) -> Environment:
     r"""
     Convert a template `EnvironmentTemplate` into a job-side `Environment` with
     the same contents. Analogous to how `create_job` instantiates a `JobTemplate`
@@ -4077,6 +4079,16 @@ def create_environment(env_template: EnvironmentTemplate) -> Environment:
     Consumers like the Deadline Cloud worker agent need this to turn the
     `EnvironmentDetails` boto payload into an `Environment` they can pass to
     `Session.enter_environment`.
+
+    Without `job_parameter_values` the `Environment` has no table of its own,
+    so a `Session` resolves it against the session's job parameter values.
+    With them (the `dict` that `preprocess_job_parameters` returns, or any
+    `Session(job_parameter_values=...)` form), it gets the filtered table that
+    openjd-model's `convert_environment_with_symtab` builds, as `create_job`
+    gives a Job Environment and `openjd run` gives an Environment Template.
+    That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
+    wrap hook in an Environment Template that wraps a Job Environment from
+    `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
     """
 
 def create_job(

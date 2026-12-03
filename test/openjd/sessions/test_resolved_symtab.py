@@ -41,6 +41,7 @@ from openjd._openjd_rs import (
     create_job,
     decode_environment_template,
     decode_job_template,
+    preprocess_job_parameters,
 )
 
 
@@ -238,5 +239,68 @@ def test_a_standalone_environment_entered_without_a_table_uses_the_job_parameter
         _settle(session)
         _assert_succeeded(session)
         assert out.read_text() == "enter|from-session\nexit|from-session\n"
+    finally:
+        session.cleanup()
+
+
+def test_an_environment_template_wrap_hook_sees_its_own_parameters(tmp_path: Path) -> None:
+    """A wrap hook reads its own ``Param.*`` from the wrap Environment's table.
+    Since openjd-rs#632 a Job Environment from ``create_job`` is entered with
+    its own filtered table, so a wrap Environment with no table of its own
+    lost ``Param.Prefix`` and the enter failed with ``Undefined variable:
+    'Param.Prefix'``. ``create_environment(..., job_parameter_values=...)``
+    gives the wrap Environment the table ``openjd run`` gives it."""
+    out = tmp_path / "out.txt"
+    env_template = decode_environment_template(
+        supported_extensions=["WRAP_ACTIONS", "EXPR"],
+        template={
+            "specificationVersion": "environment-2023-09",
+            "extensions": ["WRAP_ACTIONS", "EXPR"],
+            "parameterDefinitions": [{"name": "Prefix", "type": "STRING", "default": "pv"}],
+            "environment": {
+                "name": "Wrap",
+                "script": {
+                    "actions": {
+                        "onWrapEnvEnter": _writer(out, "wrap", "{{ Param.Prefix }}"),
+                        "onWrapTaskRun": {"command": "{{ WrappedAction.Command }}"},
+                        "onWrapEnvExit": {"command": "true"},
+                    }
+                },
+            },
+        },
+    )
+    job_template = decode_job_template(
+        template={
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "J",
+            "jobEnvironments": [
+                {"name": "Inner", "script": {"actions": {"onEnter": _writer(out, "inner")}}}
+            ],
+            "steps": [{"name": "S", "script": {"actions": {"onRun": {"command": "true"}}}}],
+        }
+    )
+    values = preprocess_job_parameters(
+        job_template=job_template,
+        job_parameter_values={},
+        environment_templates=[env_template],
+        job_template_dir=str(tmp_path),
+        current_working_dir=str(tmp_path),
+    )
+    job = create_job(
+        job_template=job_template,
+        job_parameter_values=values,
+        environment_templates=[env_template],
+    )
+    assert job.job_environments is not None
+    wrap = create_environment(env_template, job_parameter_values=values)
+    session = Session(
+        session_id="s", job_parameter_values=values, session_root_directory=str(tmp_path)
+    )
+    try:
+        for environment in (wrap, job.job_environments[0]):
+            session.enter_environment(environment=environment)
+            _settle(session)
+            _assert_succeeded(session)
+        assert out.read_text() == "wrap|pv\n"
     finally:
         session.cleanup()

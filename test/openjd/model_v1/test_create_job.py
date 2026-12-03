@@ -937,6 +937,33 @@ class TestCreateJob_2023_09:
         )
 
 
+def test_job_parameter_values_changed_while_reading_does_not_panic() -> None:
+    """Reading a value's ``type`` attribute can run user code that changes the
+    dict. ``create_job`` used to raise PyO3's ``PanicException``
+    ("dictionary changed size during iteration"); it reads a snapshot."""
+    template = decode_job_template(
+        template={
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "J",
+            "parameterDefinitions": [{"name": "A", "type": "INT"}],
+            "steps": [{"name": "S", "script": {"actions": {"onRun": {"command": "echo"}}}}],
+        }
+    )
+    values: dict[str, Any] = {}
+
+    class Value:
+        value = "1"
+
+        @property
+        def type(self) -> str:
+            values["Added"] = 1
+            return "INT"
+
+    values["A"] = Value()
+    job = create_job(job_template=template, job_parameter_values=values)
+    assert {k: str(v.value) for k, v in job.parameters.items()} == {"A": "1"}
+
+
 class TestParametersDict:
     """``Job.parameters`` is the resolved parameter set: every parameter
     defined in the template (defaults plus explicit values) keyed by

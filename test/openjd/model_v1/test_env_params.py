@@ -431,6 +431,11 @@ class TestExprField:
         assert field == ExprField(float(2**70))
         assert pickle.loads(pickle.dumps(field)) == field
 
+    def test_an_int_too_large_for_a_float_raises_overflow_error(self) -> None:
+        with pytest.raises(OverflowError) as excinfo:
+            ExprField(10**400)
+        assert str(excinfo.value) == "int too large to convert to float"
+
     def test_eq_defers_to_the_other_operand(self) -> None:
         assert ExprField(1) == mock.ANY
         assert [ExprField(1)] == [mock.ANY]

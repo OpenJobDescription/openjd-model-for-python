@@ -19,7 +19,10 @@ use super::template::{PyEnvironmentTemplate, PyJobTemplate};
 
 fn extract_input_values(py_dict: &Bound<'_, PyDict>) -> PyResult<JobParameterInputValues> {
     let mut result = JobParameterInputValues::new();
-    for (key, val) in py_dict.iter() {
+    // A snapshot: reading a value can run user code that changes the dict,
+    // and PyO3's live dict iterator panics on a size change.
+    for item in py_dict.items().iter() {
+        let (key, val): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let name: String = key.extract()?;
         if let Ok(inner_dict) = val.cast::<PyDict>() {
             // {"type": ..., "value": ...} — take the value field.
@@ -397,12 +400,36 @@ pub(crate) fn py_deserialize_step(step_dict: &Bound<'_, PyDict>) -> PyResult<PyS
 /// Consumers like the Deadline Cloud worker agent need this to turn the
 /// `EnvironmentDetails` boto payload into an `Environment` they can pass to
 /// `Session.enter_environment`.
+///
+/// Without `job_parameter_values` the `Environment` has no table of its own,
+/// so a `Session` resolves it against the session's job parameter values.
+/// With them (the `dict` that `preprocess_job_parameters` returns, or any
+/// `Session(job_parameter_values=...)` form), it gets the filtered table that
+/// openjd-model's `convert_environment_with_symtab` builds, as `create_job`
+/// gives a Job Environment and `openjd run` gives an Environment Template.
+/// That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
+/// wrap hook in an Environment Template that wraps a Job Environment from
+/// `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
 )]
 #[pyfunction(name = "create_environment")]
-pub(crate) fn py_create_environment(env_template: &PyEnvironmentTemplate) -> PyEnvironment {
-    let env = openjd_model::convert_environment(&env_template.inner.environment);
-    PyEnvironment { inner: env }
+#[pyo3(signature = (env_template, *, job_parameter_values=None))]
+pub(crate) fn py_create_environment(
+    env_template: &PyEnvironmentTemplate,
+    job_parameter_values: Option<&Bound<'_, PyDict>>,
+) -> PyResult<PyEnvironment> {
+    let env = match job_parameter_values {
+        None => openjd_model::convert_environment(&env_template.inner.environment),
+        Some(values) => {
+            let values = crate::sessions::session::extract_job_parameter_values(values)?;
+            let symtab = openjd_model::build_symbol_table(&values).map_err(model_err_to_py)?;
+            openjd_model::convert_environment_with_symtab(
+                &env_template.inner.environment,
+                Some(&symtab),
+            )
+        }
+    };
+    Ok(PyEnvironment { inner: env })
 }

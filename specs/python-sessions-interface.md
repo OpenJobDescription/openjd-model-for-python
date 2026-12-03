@@ -281,7 +281,11 @@ always built one from the job parameter values. A Job Environment from
 `create_environment` has none, so it resolves against the job parameter
 values. So does a Step Environment from `create_job`
 (`step.step_environments`), which has no table of its own: pass
-`step.resolved_symtab` to resolve `Job.Name` in it.
+`step.resolved_symtab` to resolve `Job.Name` in it. A wrap hook reads its
+own `Param.*` from the wrap Environment's own table, not the session's job
+parameter values, so an Environment Template with wrap hooks that wraps a
+Job Environment needs one: build it with
+`create_environment(env_template, job_parameter_values=...)`.
 
 A CHUNK[INT] task value must be a `RangeExpr` or a string in
 range-expression form. The session binds `Task.Param.<name>` and

@@ -188,6 +188,19 @@ class TestATemplateScopeErrorIsReportedOnce:
         )
         assert _v1_error(template).startswith("1 validation error for JobTemplate\n")
 
+    def test_a_repeated_undefined_name_in_one_field_is_reported_once(self) -> None:
+        """The same error twice at one location is reported once, in a template
+        without EXPR too. Before, v0 reported ``{{Param.Y}} {{Param.Y}}`` twice;
+        v1 reports it once."""
+        template = {
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "{{Param.Y}} {{Param.Y}}",
+            "steps": [{"name": "S", "script": {"actions": {"onRun": {"command": "echo"}}}}],
+        }
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_job_template(template=template)
+        assert str(excinfo.value).startswith("1 validation errors for JobTemplate\nname:\n")
+
 
 class TestHostFunctionsInATemplateScopeLet:
     """A step ``let`` is evaluated at job creation, where no host context exists.
