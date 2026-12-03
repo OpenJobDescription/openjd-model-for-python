@@ -1,0 +1,352 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""The ``ENV_PARAMS`` template fields (RFC 0010, openjd-rs#641).
+
+openjd-model 0.18.0 decodes the new Environment fields
+(``envParameterDefinitions``, ``activation``, ``hostRequirements``,
+``enableIf``, ``exclusiveGroup``) and the new ``<StepDependency>`` forms
+(``step:``, ``environment:`` with ``required``, ``enableIf`` and
+``parameters``). It marks the extension unstable: decoding accepts a
+template that lists ``ENV_PARAMS`` only with
+``CallerLimits(accept_unreleased_env_params=True)``, and job creation does
+not act on the fields yet.
+"""
+
+from __future__ import annotations
+
+import copy
+import pickle
+from typing import Any
+
+import pytest
+
+from openjd.expr import ExpressionError, FormatString
+from openjd.model._v1 import (
+    CallerLimits,
+    create_job,
+    decode_environment_template,
+    decode_job_template,
+)
+from openjd.model._v1.errors import DecodeValidationError, ModelValidationError
+from openjd.model._v1.template import (
+    EnvironmentActivation,
+    EnvironmentParameterDefinition,
+    ExprField,
+    HostRequirements,
+    JobIntParameterDefinition,
+    JobStringParameterDefinition,
+    StepDependency,
+    TemplateEnvironment,
+)
+from openjd.model._v1.types import JobParameterType, ModelExtension
+
+_EXTS = ["EXPR", "ENV_PARAMS"]
+_OPT_IN = CallerLimits(accept_unreleased_env_params=True)
+
+_ENV: dict[str, Any] = {
+    "name": "Lic",
+    "activation": "ON_REQUEST",
+    "exclusiveGroup": "licenses",
+    "enableIf": "Param.Seats > 0",
+    "envParameterDefinitions": [
+        {"name": "Seats", "type": "INT", "default": "{{Param.Seats}}", "minValue": 1},
+        {"name": "Mode", "type": "STRING", "default": "fast"},
+        {"name": "Tags", "type": "LIST[STRING]", "default": ["a", "b"]},
+    ],
+    "hostRequirements": {"amounts": [{"name": "amount.worker.vcpu", "min": 2}]},
+    "variables": {"A": "b"},
+}
+
+_TEMPLATE: dict[str, Any] = {
+    "specificationVersion": "jobtemplate-2023-09",
+    "extensions": _EXTS,
+    "name": "T",
+    "parameterDefinitions": [{"name": "Seats", "type": "INT", "default": 3}],
+    "jobEnvironments": [_ENV],
+    "steps": [
+        {"name": "A", "script": {"actions": {"onRun": {"command": "echo"}}}},
+        {
+            "name": "S",
+            "dependencies": [
+                {
+                    "environment": "Lic",
+                    "required": False,
+                    "enableIf": True,
+                    "parameters": {"Seats": "{{Param.Seats}}", "Mode": "slow"},
+                },
+                {"step": "A"},
+            ],
+            "script": {"actions": {"onRun": {"command": "echo"}}},
+        },
+    ],
+}
+
+
+def _decode(template: dict[str, Any] = _TEMPLATE, **kwargs: Any) -> Any:
+    kwargs.setdefault("caller_limits", _OPT_IN)
+    return decode_job_template(template=template, supported_extensions=_EXTS, **kwargs)
+
+
+class TestOptIn:
+    def test_without_the_opt_in_env_params_is_an_unsupported_extension(self) -> None:
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=_TEMPLATE, supported_extensions=_EXTS)
+        assert str(excinfo.value) == (
+            "1 validation error for JobTemplate\n"
+            "extensions:\n\tUnsupported extension names: ENV_PARAMS"
+        )
+
+    def test_the_opt_in_still_needs_the_allowlist(self) -> None:
+        with pytest.raises(ModelValidationError, match="Unsupported extension names: ENV_PARAMS"):
+            decode_job_template(
+                template=_TEMPLATE, supported_extensions=["EXPR"], caller_limits=_OPT_IN
+            )
+
+    def test_with_the_opt_in_the_profile_lists_env_params(self) -> None:
+        jt = _decode()
+        assert jt.profile.has_extension(ModelExtension.ENV_PARAMS)
+        assert jt.profile.has_extension(ModelExtension.EXPR)
+
+    def test_a_field_without_env_params_is_rejected(self) -> None:
+        template = copy.deepcopy(_TEMPLATE)
+        template["extensions"] = ["EXPR"]
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(
+                template=template, supported_extensions=["EXPR"], caller_limits=_OPT_IN
+            )
+        message = str(excinfo.value)
+        assert "jobEnvironments[0] -> activation" in message
+        assert "steps[1] -> dependencies[0]" in message
+
+
+class TestEnvironmentFields:
+    def test_decoded_fields(self) -> None:
+        env = _decode().job_environments[0]
+        assert env.activation is EnvironmentActivation.ON_REQUEST
+        assert env.effective_activation is EnvironmentActivation.ON_REQUEST
+        assert env.exclusive_group == env.exclusiveGroup == "licenses"
+        assert env.enable_if == env.enableIf == ExprField("Param.Seats > 0")
+        assert env.enable_if.kind == "expression"
+        assert env.enable_if.as_bool() is None
+        amounts = env.host_requirements.amounts
+        assert [a.name.raw() for a in amounts] == ["amount.worker.vcpu"]
+        assert env.hostRequirements.amounts[0].min.raw() == "2"
+
+    def test_definitions_keep_default_out_of_the_job_parameter(self) -> None:
+        seats, mode, tags = _decode().job_environments[0].env_parameter_definitions
+        assert (seats.name, seats.type, seats.type_name) == ("Seats", JobParameterType.INT, "INT")
+        assert isinstance(seats.definition, JobIntParameterDefinition)
+        assert seats.definition.default is None
+        assert seats.definition.min_value == 1
+        assert isinstance(seats.default, FormatString)
+        assert seats.default.raw() == "{{Param.Seats}}"
+        assert isinstance(mode.definition, JobStringParameterDefinition)
+        assert mode.default == "fast"
+        assert tags.type_name == "LIST[STRING]"
+        assert tags.default == ["a", "b"]
+
+    def test_absent_fields_are_none_and_activation_defaults_to_by_default(self) -> None:
+        template = copy.deepcopy(_TEMPLATE)
+        template["jobEnvironments"] = [{"name": "E", "variables": {"A": "b"}}]
+        template["steps"] = [_TEMPLATE["steps"][0]]
+        env = _decode(template).job_environments[0]
+        assert env.activation is None
+        assert env.effective_activation is EnvironmentActivation.BY_DEFAULT
+        assert env.env_parameter_definitions is None
+        assert env.host_requirements is None
+        assert env.enable_if is None
+        assert env.exclusive_group is None
+
+    def test_a_present_null_enable_if_is_exprfield_none(self) -> None:
+        et = {
+            "specificationVersion": "environment-2023-09",
+            "extensions": _EXTS,
+            "environment": {"name": "E", "enableIf": None, "variables": {"A": "b"}},
+        }
+        tpl = decode_environment_template(
+            template=et, supported_extensions=_EXTS, caller_limits=_OPT_IN
+        )
+        enable_if = tpl.environment.enable_if
+        assert enable_if == ExprField(None)
+        assert enable_if is not None and enable_if.kind == "null"
+        assert tpl.profile.has_extension(ModelExtension.ENV_PARAMS)
+
+    def test_job_creation_does_not_read_the_fields(self) -> None:
+        job = create_job(job_template=_decode(), job_parameter_values={})
+        # The job-time step dependency keeps the Step entries only; the
+        # `environment:` entry is not acted on by openjd-model 0.18.0.
+        assert [(s.name, s.dependencies) for s in job.steps][0] == ("A", None)
+        deps = job.steps[1].dependencies
+        assert deps is not None and [d.depends_on for d in deps] == ["A"]
+
+
+class TestStepDependency:
+    def test_decoded_environment_entry(self) -> None:
+        dep, step_dep = _decode().steps[1].dependencies
+        assert dep.environment == dep.environment_name() == "Lic"
+        assert dep.depends_on is None and dep.step is None and dep.step_name() is None
+        assert dep.required is False and dep.is_required() is False
+        assert dep.enable_if == ExprField(True)
+        params = dep.parameters
+        assert list(params) == ["Mode", "Seats"]  # byte-wise key order
+        assert params["Mode"] == "slow"
+        assert isinstance(params["Seats"], FormatString)
+        assert params["Seats"].raw() == "{{Param.Seats}}"
+        assert step_dep.step == step_dep.step_name() == "A"
+        assert step_dep.depends_on is None and step_dep.environment_name() is None
+        assert step_dep.is_required() is True
+
+    def test_construct_and_pickle(self) -> None:
+        dep = StepDependency(
+            environment="Lic",
+            required=True,
+            enable_if=ExprField("Param.X"),
+            parameters={"A": "{{Param.A}}", "B": 7, "C": [1, 2], "D": None},
+        )
+        loaded = pickle.loads(pickle.dumps(dep))
+        assert loaded.environment == "Lic"
+        assert loaded.required is True
+        assert loaded.enable_if == ExprField("Param.X")
+        p = loaded.parameters
+        assert p["A"].raw() == "{{Param.A}}"
+        assert (p["B"], p["C"], p["D"]) == (7, [1, 2], None)
+        assert repr(dep) == (
+            'StepDependency(environment="Lic", required=True, enableIf=..., parameters=...)'
+        )
+
+    def test_a_str_with_braces_must_parse(self) -> None:
+        with pytest.raises(ExpressionError, match="Braces mismatch"):
+            StepDependency(environment="E", parameters={"A": "a{{b"})
+
+    def test_an_entry_with_two_forms_builds_and_names_neither(self) -> None:
+        dep = StepDependency(depends_on="A", environment="E")
+        assert dep.step_name() is None and dep.environment_name() is None
+
+    def test_depends_on_keyword_still_works(self) -> None:
+        dep = StepDependency(depends_on="A")
+        assert dep.depends_on == dep.dependsOn == dep.step_name() == "A"
+        assert repr(dep) == 'StepDependency(dependsOn="A")'
+
+
+class TestExprField:
+    @pytest.mark.parametrize(
+        "value, kind",
+        [(True, "bool"), (3, "int"), (1.5, "float"), ("true", "expression"), (None, "null")],
+    )
+    def test_kinds_and_round_trip(self, value: Any, kind: str) -> None:
+        f = ExprField(value)
+        assert f.kind == kind
+        assert f.value == value and type(f.value) is type(value)
+        assert pickle.loads(pickle.dumps(f)) == f
+        assert hash(f) == hash(ExprField(value))
+
+    def test_a_string_is_never_a_scalar(self) -> None:
+        assert ExprField("true").as_bool() is None
+        assert ExprField(True).as_bool() is True
+        assert ExprField(True) != ExprField(1)
+        assert ExprField(0.0) != ExprField(-0.0)
+
+    @pytest.mark.parametrize("value", [[1], {"a": 1}, b"x"])
+    def test_other_types_are_refused(self, value: Any) -> None:
+        with pytest.raises(TypeError):
+            ExprField(value)
+
+    def test_a_non_finite_float_is_refused(self) -> None:
+        with pytest.raises(ValueError):
+            ExprField(float("nan"))
+
+    def test_an_int_outside_i64_is_refused(self) -> None:
+        with pytest.raises(OverflowError):
+            ExprField(2**63)
+
+
+class TestEnvironmentActivation:
+    @pytest.mark.parametrize("name", ["ALWAYS", "BY_DEFAULT", "ON_REQUEST"])
+    def test_from_str_and_as_str(self, name: str) -> None:
+        a = EnvironmentActivation.from_str(name)
+        assert a is getattr(EnvironmentActivation, name)
+        assert a.as_str() == a.name == str(a) == name
+
+    def test_from_str_is_case_sensitive(self) -> None:
+        assert EnvironmentActivation.from_str("always") is None
+
+
+class TestEnvironmentParameterDefinition:
+    def test_construct_from_a_dict(self) -> None:
+        d = EnvironmentParameterDefinition({"name": "P", "type": "PATH", "default": "/a"})
+        assert (d.name, d.type_name, d.default) == ("P", "PATH", "/a")
+        assert d.definition.default is None
+
+    def test_an_explicit_null_default_is_no_default(self) -> None:
+        d = EnvironmentParameterDefinition({"name": "P", "type": "INT", "default": None})
+        assert d.default is None
+
+    def test_a_definition_that_does_not_decode_raises(self) -> None:
+        with pytest.raises(DecodeValidationError):
+            EnvironmentParameterDefinition({"name": "P", "type": "NOPE"})
+
+    def test_it_does_not_pickle(self) -> None:
+        d = EnvironmentParameterDefinition({"name": "P", "type": "INT"})
+        with pytest.raises(TypeError):
+            pickle.dumps(d)
+
+
+class TestTemplateEnvironmentConstructor:
+    def test_every_field_and_pickle(self) -> None:
+        env = TemplateEnvironment(
+            name="E",
+            activation=EnvironmentActivation.ALWAYS,
+            host_requirements=HostRequirements(),
+            enable_if=ExprField(False),
+            exclusive_group="g",
+            variables={"A": FormatString("b")},
+        )
+        loaded = pickle.loads(pickle.dumps(env))
+        assert loaded.activation is EnvironmentActivation.ALWAYS
+        assert loaded.enable_if == ExprField(False)
+        assert loaded.exclusive_group == "g"
+        assert loaded.host_requirements is not None
+
+    def test_with_definitions_it_builds_but_does_not_pickle(self) -> None:
+        env = TemplateEnvironment(
+            name="E",
+            env_parameter_definitions=[
+                EnvironmentParameterDefinition({"name": "P", "type": "INT", "default": 1})
+            ],
+        )
+        defs = env.env_parameter_definitions
+        assert defs is not None and defs[0].default == 1
+        with pytest.raises(TypeError, match="env_parameter_definitions"):
+            pickle.dumps(env)
+
+    @pytest.mark.parametrize(
+        "description, message",
+        [
+            ("", "Description should have at least 1 character"),
+            ("a\x01b", "Description contains control characters"),
+            ("x" * 2049, "2048"),
+        ],
+    )
+    def test_description_is_checked(self, description: str, message: str) -> None:
+        with pytest.raises(DecodeValidationError, match=message):
+            TemplateEnvironment(name="E", description=description)
+
+    def test_newline_tab_and_carriage_return_are_allowed(self) -> None:
+        assert TemplateEnvironment(name="E", description="a\n\t\rb").description == "a\n\t\rb"
+
+
+class TestMaxStepEnvironmentEntries:
+    def test_cap_is_checked_at_decode(self) -> None:
+        limits = CallerLimits(accept_unreleased_env_params=True, max_step_environment_entries=0)
+        with pytest.raises(ModelValidationError) as excinfo:
+            _decode(caller_limits=limits)
+        assert str(excinfo.value) == (
+            "1 validation error for JobTemplate\n"
+            "steps[1] -> dependencies:\n"
+            "\texceeds caller limit of 0 'environment' entries (1 entries)."
+        )
+
+    def test_step_entries_do_not_count(self) -> None:
+        limits = CallerLimits(accept_unreleased_env_params=True, max_step_environment_entries=1)
+        _decode(caller_limits=limits)

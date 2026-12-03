@@ -185,6 +185,9 @@ pub(crate) enum PyModelExtension {
     FEATURE_BUNDLE_1 = 2,
     EXPR = 3,
     WRAP_ACTIONS = 4,
+    /// RFC 0010, unstable: decoding accepts a template that lists it only
+    /// with `CallerLimits(accept_unreleased_env_params=True)`.
+    ENV_PARAMS = 5,
 }
 
 #[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
@@ -240,6 +243,7 @@ impl From<PyModelExtension> for ModelExtension {
             PyModelExtension::FEATURE_BUNDLE_1 => ModelExtension::FeatureBundle1,
             PyModelExtension::EXPR => ModelExtension::Expr,
             PyModelExtension::WRAP_ACTIONS => ModelExtension::WrapActions,
+            PyModelExtension::ENV_PARAMS => ModelExtension::EnvParams,
         }
     }
 }
@@ -252,6 +256,7 @@ impl From<ModelExtension> for PyModelExtension {
             ModelExtension::FeatureBundle1 => PyModelExtension::FEATURE_BUNDLE_1,
             ModelExtension::Expr => PyModelExtension::EXPR,
             ModelExtension::WrapActions => PyModelExtension::WRAP_ACTIONS,
+            ModelExtension::EnvParams => PyModelExtension::ENV_PARAMS,
             // `ModelExtension` is `#[non_exhaustive]`, so downstream
             // crates cannot write an exhaustive match. This arm is
             // mandatory, and the compiler will not warn when the Rust
@@ -500,6 +505,8 @@ impl PyCallerLimits {
         max_resolved_data_len=None,
         max_eval_memory_bytes=None,
         max_eval_operations=None,
+        max_step_environment_entries=None,
+        accept_unreleased_env_params=false,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -513,6 +520,8 @@ impl PyCallerLimits {
         max_resolved_data_len: Option<usize>,
         max_eval_memory_bytes: Option<usize>,
         max_eval_operations: Option<usize>,
+        max_step_environment_entries: Option<usize>,
+        accept_unreleased_env_params: bool,
     ) -> Self {
         Self {
             inner: CallerLimits {
@@ -526,6 +535,8 @@ impl PyCallerLimits {
                 max_resolved_data_len,
                 max_eval_memory_bytes,
                 max_eval_operations,
+                max_step_environment_entries,
+                accept_unreleased_env_params,
             },
         }
     }
@@ -575,12 +586,35 @@ impl PyCallerLimits {
         self.inner.max_eval_operations
     }
 
+    /// Cap on the `environment:` entries (`ENV_PARAMS`) in one Step's
+    /// `dependencies`, counted as written: disabled and `required: false`
+    /// entries count, `dependsOn` and `step` entries do not. Checked at
+    /// template validation only, so set it on the limits passed to
+    /// `decode_*`. Any value is accepted, including one below the 50
+    /// entries Template Schemas §3 item 4 asks an implementation to allow.
+    #[getter]
+    fn max_step_environment_entries(&self) -> Option<usize> {
+        self.inner.max_step_environment_entries
+    }
+
+    /// Not a limit: accept a template that lists `ENV_PARAMS`, whose
+    /// support in openjd-model is not complete. With the default
+    /// `False`, decoding reports `ENV_PARAMS` as an unsupported extension
+    /// name even when `supported_extensions` lists it. With `True`, it is
+    /// accepted when `supported_extensions` lists it. Unstable: it goes
+    /// away once openjd-model supports the extension fully.
+    #[getter]
+    fn accept_unreleased_env_params(&self) -> bool {
+        self.inner.accept_unreleased_env_params
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "CallerLimits(max_step_count={:?}, max_env_count={:?}, max_task_count={:?}, \
              max_step_script_size={:?}, max_environment_size={:?}, max_template_size={:?}, \
              max_resolved_arg_len={:?}, max_resolved_data_len={:?}, \
-             max_eval_memory_bytes={:?}, max_eval_operations={:?})",
+             max_eval_memory_bytes={:?}, max_eval_operations={:?}, \
+             max_step_environment_entries={:?}, accept_unreleased_env_params={})",
             self.inner.max_step_count,
             self.inner.max_env_count,
             self.inner.max_task_count,
@@ -591,11 +625,17 @@ impl PyCallerLimits {
             self.inner.max_resolved_data_len,
             self.inner.max_eval_memory_bytes,
             self.inner.max_eval_operations,
+            self.inner.max_step_environment_entries,
+            if self.inner.accept_unreleased_env_params {
+                "True"
+            } else {
+                "False"
+            },
         )
     }
 
-    /// Pickle support — round-trips through `__init__` with all ten
-    /// optional fields as keyword arguments.
+    /// Pickle support — round-trips through `__init__` with every field
+    /// as a keyword argument.
     fn __reduce__<'py>(
         &self,
         py: Python<'py>,
@@ -616,12 +656,20 @@ impl PyCallerLimits {
         kwargs.set_item("max_resolved_data_len", self.inner.max_resolved_data_len)?;
         kwargs.set_item("max_eval_memory_bytes", self.inner.max_eval_memory_bytes)?;
         kwargs.set_item("max_eval_operations", self.inner.max_eval_operations)?;
+        kwargs.set_item(
+            "max_step_environment_entries",
+            self.inner.max_step_environment_entries,
+        )?;
+        kwargs.set_item(
+            "accept_unreleased_env_params",
+            self.inner.accept_unreleased_env_params,
+        )?;
         let args = PyTuple::new(py, [cls.into_any(), kwargs.into_any()])?;
         Ok((helper, args.into()))
     }
 
     /// Structural equality — required by the pickle round-trip
-    /// contract. Compares all ten fields; the underlying
+    /// contract. Compares every field; the underlying
     /// `CallerLimits` upstream doesn't derive `PartialEq`, so we
     /// implement equality field-by-field at the binding boundary.
     fn __eq__(&self, other: &Self) -> bool {
@@ -635,6 +683,8 @@ impl PyCallerLimits {
             && self.inner.max_resolved_data_len == other.inner.max_resolved_data_len
             && self.inner.max_eval_memory_bytes == other.inner.max_eval_memory_bytes
             && self.inner.max_eval_operations == other.inner.max_eval_operations
+            && self.inner.max_step_environment_entries == other.inner.max_step_environment_entries
+            && self.inner.accept_unreleased_env_params == other.inner.accept_unreleased_env_params
     }
 }
 

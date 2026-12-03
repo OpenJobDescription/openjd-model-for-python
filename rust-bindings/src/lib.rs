@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::PyType;
 
 use openjd_expr::eval::{DEFAULT_MEMORY_LIMIT, DEFAULT_OPERATION_LIMIT};
+use openjd_expr::MAX_TYPE_DEPTH;
 
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::define_stub_info_gatherer;
@@ -99,6 +100,7 @@ fn openjd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
 
     m.add("DEFAULT_MEMORY_LIMIT", DEFAULT_MEMORY_LIMIT)?;
     m.add("DEFAULT_OPERATION_LIMIT", DEFAULT_OPERATION_LIMIT)?;
+    m.add("MAX_TYPE_DEPTH", MAX_TYPE_DEPTH)?;
 
     register_renamed_exception(
         m,
@@ -188,6 +190,10 @@ fn openjd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTemplateStepDependency>()?;
     m.add_class::<PyTemplateStepScript>()?;
     m.add_class::<PyStepTemplate>()?;
+    // ENV_PARAMS template-time types (unstable upstream; see env_params.rs)
+    m.add_class::<PyEnvironmentActivation>()?;
+    m.add_class::<PyExprField>()?;
+    m.add_class::<PyEnvironmentParameterDefinition>()?;
     // JobParameterDefinition variants (template-time)
     m.add_class::<PyJobStringParameterDefinition>()?;
     m.add_class::<PyJobIntParameterDefinition>()?;

@@ -24,10 +24,13 @@ __all__ = [
     "EmbeddedFile",
     "Environment",
     "EnvironmentActions",
+    "EnvironmentActivation",
+    "EnvironmentParameterDefinition",
     "EnvironmentScript",
     "EnvironmentTemplate",
     "EvalResult",
     "ExprExtension",
+    "ExprField",
     "ExprProfile",
     "ExprRevision",
     "ExprType",
@@ -117,6 +120,7 @@ __all__ = [
     "TypeCode",
     "ValidationContext",
     "WindowsSessionUser",
+    "build_symbol_table",
     "create_environment",
     "create_job",
     "decode_environment_template",
@@ -127,6 +131,7 @@ __all__ = [
     "escape_format_string",
     "evaluate_expression",
     "evaluate_let_bindings",
+    "job_parameter_type_expr_spec",
     "merge_job_parameter_definitions",
     "parse_expression",
     "preprocess_job_parameters",
@@ -347,6 +352,28 @@ class CallerLimits:
     def max_eval_memory_bytes(self) -> typing.Optional[builtins.int]: ...
     @property
     def max_eval_operations(self) -> typing.Optional[builtins.int]: ...
+    @property
+    def max_step_environment_entries(self) -> typing.Optional[builtins.int]:
+        r"""
+        Cap on the `environment:` entries (`ENV_PARAMS`) in one Step's
+        `dependencies`, counted as written: disabled and `required: false`
+        entries count, `dependsOn` and `step` entries do not. Checked at
+        template validation only, so set it on the limits passed to
+        `decode_*`. Any value is accepted, including one below the 50
+        entries Template Schemas §3 item 4 asks an implementation to allow.
+        """
+
+    @property
+    def accept_unreleased_env_params(self) -> builtins.bool:
+        r"""
+        Not a limit: accept a template that lists `ENV_PARAMS`, whose
+        support in openjd-model is not complete. With the default
+        `False`, decoding reports `ENV_PARAMS` as an unsupported extension
+        name even when `supported_extensions` lists it. With `True`, it is
+        accepted when `supported_extensions` lists it. Unstable: it goes
+        away once openjd-model supports the extension fully.
+        """
+
     def __new__(
         cls,
         *,
@@ -360,18 +387,20 @@ class CallerLimits:
         max_resolved_data_len: typing.Optional[builtins.int] = None,
         max_eval_memory_bytes: typing.Optional[builtins.int] = None,
         max_eval_operations: typing.Optional[builtins.int] = None,
+        max_step_environment_entries: typing.Optional[builtins.int] = None,
+        accept_unreleased_env_params: builtins.bool = False,
     ) -> CallerLimits: ...
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]:
         r"""
-        Pickle support — round-trips through `__init__` with all six
-        optional fields as keyword arguments.
+        Pickle support — round-trips through `__init__` with every field
+        as a keyword argument.
         """
 
     def __eq__(self, other: CallerLimits) -> builtins.bool:
         r"""
         Structural equality — required by the pickle round-trip
-        contract. Compares all six fields; the underlying
+        contract. Compares every field; the underlying
         `CallerLimits` upstream doesn't derive `PartialEq`, so we
         implement equality field-by-field at the binding boundary.
         """
@@ -485,7 +514,7 @@ class EmbeddedFile:
         *,
         name: builtins.str,
         type: builtins.str,
-        filename: typing.Optional[FormatString] = None,
+        filename: typing.Optional[builtins.str] = None,
         data: typing.Optional[FormatString] = None,
         runnable: typing.Optional[builtins.bool] = None,
         endOfLine: typing.Optional[builtins.str] = None,
@@ -528,6 +557,61 @@ class EnvironmentActions:
     def onExit(self) -> typing.Optional[Action]: ...
 
 @typing.final
+class EnvironmentParameterDefinition:
+    r"""
+    One `ENV_PARAMS` Environment parameter definition (Template Schemas
+    §4.5): the shape of a Job Parameter definition of the same `type`,
+    except that `default` may be a format string.
+
+    `EnvironmentParameterDefinition(definition)` decodes the template form
+    of one definition from a `dict`, as decoding a template does, and
+    raises `DecodeValidationError` for one that does not decode. It checks
+    only the decode; template validation checks the rest.
+
+    It does not pickle, since the `JobParameterDefinition` it holds does
+    not.
+    """
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        The parameter's name.
+        """
+
+    @property
+    def type(self) -> JobParameterType:
+        r"""
+        The parameter's type.
+        """
+
+    @property
+    def type_name(self) -> builtins.str:
+        r"""
+        The type as the specification spells it (`"STRING"`,
+        `"LIST[PATH]"`, ...).
+        """
+
+    @property
+    def definition(self) -> typing.Any:
+        r"""
+        The definition without its `default`, as the matching
+        `Job*ParameterDefinition`. Its own `default` is always `None`; the
+        default is `default` here.
+        """
+
+    @property
+    def default(self) -> typing.Optional[typing.Any]:
+        r"""
+        The `default` as written: a `FormatString` for a string containing
+        `{{`, otherwise the literal (`str`, `int`, `float`, `bool`, `list`
+        or `dict`), or `None` when there is no default. Template validation
+        does not check it.
+        """
+
+    def __new__(cls, definition: dict) -> EnvironmentParameterDefinition: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
 class EnvironmentScript:
     @property
     def actions(self) -> EnvironmentActions: ...
@@ -551,6 +635,15 @@ class EnvironmentTemplate:
 
     @property
     def description(self) -> typing.Optional[builtins.str]: ...
+    @property
+    def profile(self) -> ModelProfile:
+        r"""
+        The [`ModelProfile`](crate::model::profile::PyModelProfile) this
+        template declares: the revision from `specificationVersion` and the
+        extensions its `extensions:` field lists, as `JobTemplate.profile`
+        gives a Job Template's.
+        """
+
     @property
     def environment(self) -> TemplateEnvironment:
         r"""
@@ -644,6 +737,45 @@ class ExprExtension:
     def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
     def __hash__(self) -> builtins.int: ...
     def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class ExprField:
+    r"""
+    The value of an expression field (Template Schemas §7.6), as written,
+    such as an `enableIf`.
+
+    `ExprField(value)` takes the value as a template writes it: a `bool`,
+    `int` or `float` scalar, a `str`, which is always the source of one
+    expression without `{{ }}` (`"true"` is the expression `true`, not the
+    boolean), or `None` for a present `null`. An absent field is `None` in
+    the getter that holds an `ExprField`, never `ExprField(None)`.
+    """
+
+    @property
+    def value(self) -> typing.Any:
+        r"""
+        The value as written: a `bool`, `int` or `float` scalar, the
+        expression source as a `str`, or `None` for a present `null`.
+        """
+
+    @property
+    def kind(self) -> builtins.str:
+        r"""
+        Which form the value has: `"bool"`, `"int"`, `"float"`,
+        `"expression"` or `"null"`.
+        """
+
+    def __new__(cls, value: typing.Any) -> ExprField: ...
+    def as_bool(self) -> typing.Optional[builtins.bool]:
+        r"""
+        The boolean scalar, or `None` for any other value, an expression
+        included (even a constant one such as `"true"`).
+        """
+
+    def __eq__(self, other: typing.Any) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[type, tuple]: ...
 
 @typing.final
 class ExprProfile:
@@ -1842,12 +1974,6 @@ class ParsedExpression:
     @property
     def expr(self) -> builtins.str: ...
     def __repr__(self) -> builtins.str: ...
-    def typecheck(
-        self,
-        *,
-        values: typing.Optional[typing.Any] = None,
-        profile: typing.Optional[ExprProfile] = None,
-    ) -> None: ...
     def evaluate(
         self,
         *,
@@ -1863,6 +1989,25 @@ class ParsedExpression:
 
         Use :meth:`evaluate_with_metrics` instead when you also need the
         resource-usage counters (peak memory, operation count).
+        """
+
+    def typecheck(
+        self,
+        *,
+        values: typing.Optional[typing.Any] = None,
+        profile: typing.Optional[ExprProfile] = None,
+    ) -> None:
+        r"""
+        Type-check the expression against a symbol table of (typically
+        unresolved) typed placeholders, without extracting a concrete value.
+
+        Succeeds when the expression is well-typed for the given symbol types —
+        including when the result is an unresolved value that merely depends on
+        a runtime symbol — and raises only on a genuine type/evaluation error.
+        Unlike :meth:`evaluate`, it discards the result, so it never raises the
+        "cannot extract value from unresolved" boundary error; callers no longer
+        need to sniff the error message to tell a real type error from a
+        runtime-dependent one.
         """
 
     def evaluate_with_metrics(
@@ -2546,8 +2691,9 @@ class StepParameterSpaceIterator:
         `CHUNK[INT]` parameter and turns adaptive chunking off, so a chunked space
         can be walked at a caller-chosen granularity. Pass `1` to iterate individual
         tasks. Ignored when the space has no chunked parameter, matching the
-        pure-Python reference -- though a non-positive value is still rejected in
-        that case.
+        pure-Python reference — though a non-positive value is still rejected in
+        that case, since validating an argument is cheaper to reason about than
+        silently discarding a bad one.
 
         Without this, a statically chunked space could only be walked at the
         template's own chunk size: `chunks_default_task_count` is settable for
@@ -2931,7 +3077,7 @@ class TemplateEmbeddedFile:
     @property
     def type(self) -> builtins.str: ...
     @property
-    def filename(self) -> typing.Optional[FormatString]: ...
+    def filename(self) -> typing.Optional[builtins.str]: ...
     @property
     def data(self) -> typing.Optional[FormatString]: ...
     @property
@@ -2945,7 +3091,7 @@ class TemplateEmbeddedFile:
         *,
         name: builtins.str,
         type: builtins.str,
-        filename: typing.Optional[FormatString] = None,
+        filename: typing.Optional[builtins.str] = None,
         data: typing.Optional[FormatString] = None,
         runnable: typing.Optional[builtins.bool] = None,
         end_of_line: typing.Optional[builtins.str] = None,
@@ -2963,6 +3109,77 @@ class TemplateEnvironment:
     def script(self) -> typing.Optional[TemplateEnvironmentScript]: ...
     @property
     def variables(self) -> typing.Optional[dict]: ...
+    @property
+    def env_parameter_definitions(
+        self,
+    ) -> typing.Optional[builtins.list[EnvironmentParameterDefinition]]:
+        r"""
+        `ENV_PARAMS` `envParameterDefinitions`: the parameters a Step may
+        supply through an `environment:` entry of its `dependencies`, or
+        `None` when absent. An empty list stays an empty list.
+        """
+
+    @property
+    def envParameterDefinitions(
+        self,
+    ) -> typing.Optional[builtins.list[EnvironmentParameterDefinition]]:
+        r"""
+        camelCase alias for `env_parameter_definitions`.
+        """
+
+    @property
+    def activation(self) -> typing.Optional[EnvironmentActivation]:
+        r"""
+        `ENV_PARAMS` `activation` as written, or `None` when absent. See
+        `effective_activation` for the value with its default applied.
+        """
+
+    @property
+    def effective_activation(self) -> EnvironmentActivation:
+        r"""
+        `activation` with its default applied: `BY_DEFAULT` when absent,
+        as it applies in a document that lists `ENV_PARAMS`.
+        """
+
+    @property
+    def host_requirements(self) -> typing.Optional[TemplateHostRequirements]:
+        r"""
+        `ENV_PARAMS` `hostRequirements`: requirements on the Worker Host
+        that every Session entering this Environment must satisfy, or
+        `None` when absent.
+        """
+
+    @property
+    def hostRequirements(self) -> typing.Optional[TemplateHostRequirements]:
+        r"""
+        camelCase alias for `host_requirements`.
+        """
+
+    @property
+    def enable_if(self) -> typing.Optional[ExprField]:
+        r"""
+        `ENV_PARAMS` `enableIf` as written, or `None` when absent. A
+        present `null` is `ExprField(None)`.
+        """
+
+    @property
+    def enableIf(self) -> typing.Optional[ExprField]:
+        r"""
+        camelCase alias for `enable_if`.
+        """
+
+    @property
+    def exclusive_group(self) -> typing.Optional[builtins.str]:
+        r"""
+        `ENV_PARAMS` `exclusiveGroup`, or `None` when absent.
+        """
+
+    @property
+    def exclusiveGroup(self) -> typing.Optional[builtins.str]:
+        r"""
+        camelCase alias for `exclusive_group`.
+        """
+
     def __new__(
         cls,
         *,
@@ -2970,9 +3187,33 @@ class TemplateEnvironment:
         description: typing.Optional[builtins.str] = None,
         script: typing.Optional[TemplateEnvironmentScript] = None,
         variables: typing.Optional[dict] = None,
-    ) -> TemplateEnvironment: ...
+        env_parameter_definitions: typing.Optional[
+            typing.Sequence[EnvironmentParameterDefinition]
+        ] = None,
+        activation: typing.Optional[EnvironmentActivation] = None,
+        host_requirements: typing.Optional[TemplateHostRequirements] = None,
+        enable_if: typing.Optional[ExprField] = None,
+        exclusive_group: typing.Optional[builtins.str] = None,
+    ) -> TemplateEnvironment:
+        r"""
+        Build a template Environment. `description` is checked as decoding
+        checks a `<Description>` (Template Schemas §7.2: 1 to 2048
+        characters, no control character other than newline, carriage
+        return and tab) and raises `DecodeValidationError` otherwise.
+
+        `env_parameter_definitions`, `activation`, `host_requirements`,
+        `enable_if` and `exclusive_group` are the `ENV_PARAMS` fields; see
+        their getters. Nothing here validates them: template validation
+        does, when the Environment is part of a decoded template.
+        """
+
     def __repr__(self) -> builtins.str: ...
-    def __reduce__(self) -> tuple[typing.Any, tuple]: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple]:
+        r"""
+        Pickle support. An Environment with `env_parameter_definitions`
+        raises `TypeError`, since an `EnvironmentParameterDefinition` does
+        not pickle; every other field round-trips.
+        """
 
 @typing.final
 class TemplateEnvironmentActions:
@@ -2984,13 +3225,31 @@ class TemplateEnvironmentActions:
     def on_exit(self) -> typing.Optional[TemplateAction]: ...
     @property
     def onExit(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def on_wrap_env_enter(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def onWrapEnvEnter(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def on_wrap_task_run(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def onWrapTaskRun(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def on_wrap_env_exit(self) -> typing.Optional[TemplateAction]: ...
+    @property
+    def onWrapEnvExit(self) -> typing.Optional[TemplateAction]: ...
     def __new__(
         cls,
         *,
         on_enter: typing.Optional[TemplateAction] = None,
         on_exit: typing.Optional[TemplateAction] = None,
+        on_wrap_env_enter: typing.Optional[TemplateAction] = None,
+        on_wrap_task_run: typing.Optional[TemplateAction] = None,
+        on_wrap_env_exit: typing.Optional[TemplateAction] = None,
         onEnter: typing.Optional[TemplateAction] = None,
         onExit: typing.Optional[TemplateAction] = None,
+        onWrapEnvEnter: typing.Optional[TemplateAction] = None,
+        onWrapTaskRun: typing.Optional[TemplateAction] = None,
+        onWrapEnvExit: typing.Optional[TemplateAction] = None,
     ) -> TemplateEnvironmentActions:
         r"""
         Construct an ``EnvironmentActions``. Accepts either snake-case
@@ -3074,10 +3333,90 @@ class TemplateStepActions:
 @typing.final
 class TemplateStepDependency:
     @property
-    def depends_on(self) -> builtins.str: ...
+    def depends_on(self) -> typing.Optional[builtins.str]:
+        r"""
+        The `dependsOn` key as written, or `None` when absent. Use
+        `step_name()` for the Step a well-formed entry names, which also
+        reads the `step` synonym.
+        """
+
     @property
-    def dependsOn(self) -> builtins.str: ...
-    def __new__(cls, *, depends_on: builtins.str) -> TemplateStepDependency: ...
+    def dependsOn(self) -> typing.Optional[builtins.str]: ...
+    @property
+    def step(self) -> typing.Optional[builtins.str]:
+        r"""
+        `ENV_PARAMS`: the `step` key as written, or `None` when absent.
+        """
+
+    @property
+    def environment(self) -> typing.Optional[builtins.str]:
+        r"""
+        `ENV_PARAMS`: the `environment` key as written, or `None` when
+        absent.
+        """
+
+    @property
+    def required(self) -> typing.Optional[builtins.bool]:
+        r"""
+        `ENV_PARAMS`: `required` as written, or `None` when absent. See
+        `is_required()` for the value with its default applied.
+        """
+
+    @property
+    def enable_if(self) -> typing.Optional[ExprField]:
+        r"""
+        `ENV_PARAMS`: `enableIf` as written, or `None` when absent. A
+        present `null` is `ExprField(None)`.
+        """
+
+    @property
+    def enableIf(self) -> typing.Optional[ExprField]: ...
+    @property
+    def parameters(self) -> typing.Optional[dict]:
+        r"""
+        `ENV_PARAMS`: the `parameters` map as a new `dict`, or `None` when
+        absent. Each value is a `FormatString` (a string containing `{{`)
+        or the literal as written. Keys are in byte-wise order, since the
+        crate keeps the map sorted.
+        """
+
+    def __new__(
+        cls,
+        *,
+        depends_on: typing.Optional[builtins.str] = None,
+        step: typing.Optional[builtins.str] = None,
+        environment: typing.Optional[builtins.str] = None,
+        required: typing.Optional[builtins.bool] = None,
+        enable_if: typing.Optional[ExprField] = None,
+        parameters: typing.Optional[dict] = None,
+    ) -> TemplateStepDependency:
+        r"""
+        Build one entry of a Step's `dependencies`. The entry is
+        `dependsOn: <StepName>` or, with `ENV_PARAMS`, its synonym
+        `step: <StepName>`, or `environment: <EnvironmentName>` with
+        optional `required`, `enable_if` and `parameters`. Every key is
+        optional, as in decoding, so an entry with more than one form or
+        none builds here and template validation reports it.
+        """
+
+    def step_name(self) -> typing.Optional[builtins.str]:
+        r"""
+        The Step a well-formed `dependsOn` or `step` entry names: exactly
+        one of `depends_on`, `step` and `environment` is set. `None`
+        otherwise.
+        """
+
+    def environment_name(self) -> typing.Optional[builtins.str]:
+        r"""
+        The Environment a well-formed `environment` entry names. `None`
+        otherwise.
+        """
+
+    def is_required(self) -> builtins.bool:
+        r"""
+        `required` with its default applied: `True` when absent.
+        """
+
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]: ...
 
@@ -3275,6 +3614,51 @@ class DocumentType(enum.Enum):
         """
 
 @typing.final
+class EnvironmentActivation(enum.Enum):
+    r"""
+    `ENV_PARAMS`: which Sessions of a Job enter an Environment (Template
+    Schemas §4 item 4). An Environment whose `activation` is absent acts as
+    `BY_DEFAULT` in a document that lists `ENV_PARAMS`.
+    """
+
+    ALWAYS = ...
+    r"""
+    Every Session of the Job enters the Environment.
+    """
+    BY_DEFAULT = ...
+    r"""
+    Every Session enters it, except a Step's that declines it or for
+    which it is disabled.
+    """
+    ON_REQUEST = ...
+    r"""
+    Only the Sessions of a Step that requests it enter it.
+    """
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        Variant name, the same as `as_str()`.
+        """
+
+    def as_str(self) -> builtins.str:
+        r"""
+        The value as a template writes it: `"ALWAYS"`, `"BY_DEFAULT"` or
+        `"ON_REQUEST"`.
+        """
+
+    @staticmethod
+    def from_str(s: builtins.str) -> typing.Optional[EnvironmentActivation]:
+        r"""
+        Parse the value as a template writes it (case-sensitive). Returns
+        `None` for any other string.
+        """
+
+    def __repr__(self) -> builtins.str: ...
+    def __str__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]: ...
+
+@typing.final
 class ExprRevision(enum.Enum):
     r"""
     Expression-language specification revision.
@@ -3355,6 +3739,11 @@ class ModelExtension(enum.Enum):
     FEATURE_BUNDLE_1 = ...
     EXPR = ...
     WRAP_ACTIONS = ...
+    ENV_PARAMS = ...
+    r"""
+    RFC 0010, unstable: decoding accepts a template that lists it only
+    with `CallerLimits(accept_unreleased_env_params=True)`.
+    """
 
     @property
     def name(self) -> builtins.str:
@@ -3517,6 +3906,18 @@ class TaskParameterType(enum.Enum):
 
     def as_str(self) -> builtins.str: ...
     def __repr__(self) -> builtins.str: ...
+    def expr_type(self) -> ExprType:
+        r"""
+        The expression type of `Task.Param.<name>` for a parameter of this
+        type (Expression Language, "Task Parameter Types").
+        """
+
+    def raw_expr_type(self) -> ExprType:
+        r"""
+        The expression type of `Task.RawParam.<name>`: the same as
+        `expr_type()`, except `string` for `PATH`.
+        """
+
     def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]:
         r"""
         Pickle support — round-trips through the variant name.
@@ -3626,6 +4027,24 @@ def _reconstruct_serialized_symtab(json: builtins.str) -> SerializedSymbolTable:
     r"""
     Pickle helper — module-level free function so pickled bytes
     can be reconstructed across interpreter sessions.
+    """
+
+def build_symbol_table(
+    values: dict,
+    types: typing.Optional[dict] = None,
+    *,
+    path_format: typing.Optional[PathFormat] = None,
+) -> SymbolTable:
+    r"""
+    Build a typed :class:`SymbolTable` from a flat dotted-key value map and an
+    optional per-key EXPR type-spec map, coercing string values to their
+    declared type and nesting dotted keys (``"Param.Frame"``) into subtables.
+
+    ``values`` maps dotted symbol names to their (typically string) values, as
+    the v0 model stores them. ``types`` maps the same dotted names to EXPR
+    type spec strings (``"int"``, ``"list[int]"``, ``"path"``, …); names absent
+    from ``types`` are inferred from the value. ``path_format`` controls how
+    PATH-typed values are interpreted (defaults to the host OS).
     """
 
 def create_environment(env_template: EnvironmentTemplate) -> Environment:
@@ -3808,15 +4227,6 @@ def deserialize_step(step_dict: dict) -> Step:
     """
 
 def escape_format_string(value: builtins.str) -> builtins.str: ...
-def job_parameter_type_expr_spec(
-    type_name: builtins.str,
-) -> typing.Optional[builtins.str]: ...
-def build_symbol_table(
-    values: builtins.dict,
-    types: typing.Optional[builtins.dict] = None,
-    *,
-    path_format: typing.Optional[PathFormat] = None,
-) -> SymbolTable: ...
 def evaluate_expression(
     expr: builtins.str,
     *,
@@ -3845,6 +4255,17 @@ def evaluate_let_bindings(
     for the budgets to bound every evaluation uniformly. The other
     ``CallerLimits`` fields have no meaning for a let binding and are
     ignored. Omitting it uses the spec-recommended defaults.
+    """
+
+def job_parameter_type_expr_spec(type_name: builtins.str) -> typing.Optional[builtins.str]:
+    r"""
+    Map an OpenJD job-parameter type spec name (e.g. ``"INT"``, ``"LIST[INT]"``,
+    ``"RANGE_EXPR"``; case-insensitive) to its EXPR type spec string
+    (``"int"``, ``"list[int]"``, ``"range_expr"``), or ``None`` when the name is
+    not a recognized job-parameter type. Single-sources both the
+    (case-insensitive) type-name parsing and the OpenJD-type -> EXPR-type
+    mapping in the Rust ``openjd-model`` crate so the Python model does not
+    hand-maintain a parallel table.
     """
 
 def merge_job_parameter_definitions(
@@ -4012,3 +4433,4 @@ class UnsupportedSchema(builtins.ValueError): ...
 # level for callers that want to inspect or override the limits.
 DEFAULT_MEMORY_LIMIT: builtins.int
 DEFAULT_OPERATION_LIMIT: builtins.int
+MAX_TYPE_DEPTH: builtins.int

@@ -864,6 +864,8 @@ env_template = decode_environment_template(template={...})
 env_template.environment         # Environment
 env_template.specification_version
 env_template.specificationVersion
+env_template.profile             # ModelProfile: revision + listed extensions,
+                                 #   as JobTemplate.profile gives (openjd-model 0.18.0)
 ```
 
 The structural pyclasses for template-time types live under
@@ -877,6 +879,8 @@ from openjd.model._v1.template import (
     StepScript, StepActions, EmbeddedFile,
     HostRequirements, AmountRequirement, AttributeRequirement,
     StepDependency, CancelationMode, SimpleAction,
+    # ENV_PARAMS (unstable, see "ENV_PARAMS" below)
+    EnvironmentActivation, EnvironmentParameterDefinition, ExprField,
 )
 ```
 
@@ -925,7 +929,29 @@ env.name                        # str
 env.description                 # Optional[str]
 env.script                      # Optional[EnvironmentScript]
 env.variables                   # Optional[dict[str, FormatString]]
+# ENV_PARAMS fields; None when absent (see "ENV_PARAMS" below):
+env.env_parameter_definitions   # Optional[list[EnvironmentParameterDefinition]]
+                                #   (alias: envParameterDefinitions)
+env.activation                  # Optional[EnvironmentActivation], as written
+env.effective_activation        # EnvironmentActivation; BY_DEFAULT when absent
+env.host_requirements           # Optional[HostRequirements] (alias: hostRequirements)
+env.enable_if                   # Optional[ExprField] (alias: enableIf)
+env.exclusive_group             # Optional[str] (alias: exclusiveGroup)
 ```
+
+`Environment(*, name, description=None, script=None, variables=None,
+env_parameter_definitions=None, activation=None, host_requirements=None,
+enable_if=None, exclusive_group=None)` builds one. `description` is checked as
+decoding checks a `<Description>` (Template Schemas §7.2: 1 to 2048 characters,
+no control character other than newline, carriage return and tab) and raises
+`DecodeValidationError` otherwise. Before openjd-model 0.18.0 any string was
+kept. The constructor checks no other field: template validation checks the
+ENV_PARAMS fields when the Environment is part of a decoded template. Decoding checks every
+`<Description>` the same way, at its path:
+`environment -> description: Validation error: Description contains control characters`.
+
+An Environment pickles, except one with `env_parameter_definitions`, which
+raises `TypeError` because `EnvironmentParameterDefinition` does not pickle.
 
 ### `EnvironmentScript` / `StepScript`
 
@@ -968,7 +994,7 @@ cm.notify_period_in_seconds     # Optional[FormatString] (alias: notifyPeriodInS
 ef = step.script.embedded_files[0]
 ef.name                         # str
 ef.type                         # "TEXT"
-ef.filename                     # Optional[FormatString]
+ef.filename                     # Optional[str]
 ef.data                         # Optional[FormatString]
 ef.runnable                     # Optional[bool]
 ef.end_of_line                  # Optional["LF" | "CRLF" | "AUTO"] (alias: endOfLine)
@@ -1018,8 +1044,113 @@ it was a `str` in both directions. The job-side `AmountRequirement.name` /
 
 ```python
 dep = step.dependencies[0]
-dep.depends_on                  # str (alias: dependsOn)
+dep.depends_on                  # Optional[str], the dependsOn key as written (alias: dependsOn)
+# ENV_PARAMS forms; None when absent:
+dep.step                        # Optional[str], the `step:` synonym of dependsOn
+dep.environment                 # Optional[str]
+dep.required                    # Optional[bool], as written
+dep.enable_if                   # Optional[ExprField] (alias: enableIf)
+dep.parameters                  # Optional[dict[str, FormatString | literal]]
+dep.step_name()                 # the Step a well-formed dependsOn/step entry names, else None
+dep.environment_name()          # the Environment a well-formed environment entry names, else None
+dep.is_required()               # required with its default applied (True)
 ```
+
+`StepDependency(*, depends_on=None, step=None, environment=None, required=None,
+enable_if=None, parameters=None)` builds one. Every key is optional, as in
+decoding, so an entry with more than one form or none builds, and template
+validation reports it at its path; `step_name()` and `environment_name()`
+return `None` for it. `depends_on` was a `str` and a required keyword before
+openjd-model 0.18.0 (openjd-rs#641); a template without ENV_PARAMS still
+decodes only `dependsOn` entries, so its `depends_on` is never `None`.
+
+A `parameters` value is an `openjd.expr.FormatString` when it is a string
+containing `{{`, and otherwise the literal as written (`str`, `int`, `float`,
+`bool`, `list`, `dict` or `None`). The constructor reads a value by the same
+rule, and raises `ExpressionError` for a `str` containing `{{` that does not
+parse.
+The getter returns a new `dict` with keys in byte-wise order, since the crate
+keeps the map sorted. A `StepDependency` pickles with every field.
+
+The job-time `openjd.model._v1.job.StepDependency` is unchanged: `create_job`
+keeps the `dependsOn` and `step` entries, as `depends_on`, and drops the
+`environment:` entries, which openjd-model 0.18.0 does not act on.
+
+### ENV_PARAMS (unstable)
+
+openjd-model 0.18.0 decodes the RFC 0010 `ENV_PARAMS` fields (openjd-rs#641)
+and marks the extension unstable: support is not complete, job creation does
+not read the fields, and the names below may change in any release.
+
+Decoding accepts a template that lists `ENV_PARAMS` only when the caller
+passes `CallerLimits(accept_unreleased_env_params=True)` **and** lists
+`"ENV_PARAMS"` in `supported_extensions`. Without the opt-in, decoding reports
+`extensions: Unsupported extension names: ENV_PARAMS`, as for an unknown name.
+A document that lists `ENV_PARAMS` must also list `EXPR`. A field used without
+`ENV_PARAMS` is rejected at its path. Template validation checks the counts,
+names and constraints of `envParameterDefinitions` and the forms of each
+`<StepDependency>`; it does not check an expression field's value or a
+parameter value.
+
+```python
+from openjd.model._v1 import CallerLimits, decode_job_template
+from openjd.model._v1.template import EnvironmentActivation, ExprField
+
+template = decode_job_template(
+    template={...},
+    supported_extensions=["EXPR", "ENV_PARAMS"],
+    caller_limits=CallerLimits(accept_unreleased_env_params=True),
+)
+template.profile.has_extension(ModelExtension.ENV_PARAMS)  # True
+```
+
+`EnvironmentActivation` is an enum: `ALWAYS`, `BY_DEFAULT`, `ON_REQUEST`.
+`as_str()`, `name` and `str()` give the value as a template writes it, and
+`EnvironmentActivation.from_str(s)` parses it case-sensitively, returning `None`
+for any other string. It pickles.
+
+`ExprField(value)` is the value of an expression field (Template Schemas §7.6),
+as written. `value` is a `bool`, `int` (signed 64-bit, else `OverflowError`),
+finite `float` (else `ValueError`), a `str`, which is always the source of one
+expression without `{{ }}` (`"true"` is the expression `true`), or `None` for a
+present `null`. Any other type raises `TypeError`. An absent field is `None`
+in the getter, never `ExprField(None)`.
+
+```python
+f = env.enable_if
+f.value                         # bool | int | float | str | None
+f.kind                          # "bool" | "int" | "float" | "expression" | "null"
+f.as_bool()                     # the bool scalar, else None (an expression included)
+```
+
+`ExprField` compares by value, hashes, and pickles. `ExprField(True) !=
+ExprField(1)`, and floats compare by bit pattern, so `ExprField(0.0) !=
+ExprField(-0.0)`.
+
+`EnvironmentParameterDefinition` is one `envParameterDefinitions` entry
+(Template Schemas §4.5). It has the fields of a Job Parameter definition of the
+same `type`, except that `default` may be a format string.
+
+```python
+d = env.env_parameter_definitions[0]
+d.name                          # str
+d.type                          # JobParameterType
+d.type_name                     # "INT", "LIST[PATH]", ...
+d.definition                    # the matching Job*ParameterDefinition; its default is None
+d.default                       # FormatString for a string containing "{{",
+                                #   else the literal as written, or None
+```
+
+`EnvironmentParameterDefinition(definition: dict)` decodes the template form of
+one definition, as decoding does, and raises `DecodeValidationError` for one
+that does not decode. An explicit `default: None` means no default. It does
+not pickle, as no `Job*ParameterDefinition` does.
+
+`ModelExtension.ENV_PARAMS` names the extension. `ModelExtension.from_str` and
+`ModelProfile.from_strings` do not parse `"ENV_PARAMS"`, as openjd-model's
+`FromStr` does not, so an allowlist built from names cannot enable it by
+accident. A decoded template that lists it has it in `template.profile`, and
+`ModelProfile(extensions=[ModelExtension.ENV_PARAMS, ...])` builds one.
 
 ### `SimpleAction` (FEATURE_BUNDLE_1)
 
@@ -1356,7 +1487,14 @@ JobParameterType.LIST_INT   # LIST_STRING, LIST_INT, LIST_FLOAT, LIST_PATH, LIST
 ```python
 from openjd.model._v1.types import TaskParameterType
 TaskParameterType.INT       # INT, FLOAT, STRING, PATH, CHUNK_INT
+TaskParameterType.PATH.expr_type()      # ExprType("path"): the type of Task.Param.<name>
+TaskParameterType.PATH.raw_expr_type()  # ExprType("string"): the type of Task.RawParam.<name>
 ```
+
+`expr_type()` and `raw_expr_type()` differ only for `PATH`. `CHUNK_INT` is
+`range_expr` for both. Template validation, job creation and the session give
+each task parameter symbol the type these two methods return (openjd-model
+0.18.0, openjd-rs#638).
 
 ### `SpecificationRevision` (Rust pyclass, str-Enum-like)
 
@@ -1493,6 +1631,16 @@ expr_profile = profile.to_expr_profile(HostContext.unresolved())
 | `max_resolved_data_len` | each resolved embedded-file `data`, characters (§6.1.2) | decode, `create_job`, session |
 | `max_eval_memory_bytes` | memory per expression evaluation (default 100 MB) | decode, `create_job`, session |
 | `max_eval_operations` | operations per expression evaluation (default 10 million) | decode, `create_job`, session |
+| `max_step_environment_entries` | `environment:` entries (ENV_PARAMS) in one step's `dependencies`, counted as written | decode |
+| `accept_unreleased_env_params` | not a limit: `bool`, default `False`; accept a template that lists `ENV_PARAMS` (unstable) | decode |
+
+`max_step_environment_entries` counts every entry with an `environment` key,
+disabled and `required: false` ones included; `dependsOn` and `step` entries do
+not count. Any value is accepted, including one below the 50 entries Template
+Schemas §3 item 4 asks an implementation to allow. It is checked only at
+decode, so set it on the limits passed to `decode_*`:
+`steps[1] -> dependencies: exceeds caller limit of 0 'environment' entries (1 entries).`
+Both fields take part in `==`, `repr` and pickle, as the others do.
 
 `max_template_size` measures a document string, so it applies to
 `decode_job_template_str` and `decode_environment_template_str` and has
@@ -1518,6 +1666,8 @@ through this process.
 | `REDACTED_ENV_VARS` | `"REDACTED_ENV_VARS"` | RFC 0003 |
 | `FEATURE_BUNDLE_1` | `"FEATURE_BUNDLE_1"` | RFC 0004 |
 | `EXPR` | `"EXPR"` | RFC 0005 |
+| `WRAP_ACTIONS` | `"WRAP_ACTIONS"` | RFC 0008 |
+| `ENV_PARAMS` | `"ENV_PARAMS"` | RFC 0010, unstable; `from_str` does not parse it (see "ENV_PARAMS" above) |
 
 ## Names removed from v0
 

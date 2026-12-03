@@ -25,6 +25,7 @@ from openjd._openjd_rs import (
     TypeCode,
     DEFAULT_MEMORY_LIMIT,
     DEFAULT_OPERATION_LIMIT,
+    MAX_TYPE_DEPTH,
     # Profile types — pass to entry points like
     # `evaluate_expression(..., profile=...)`,
     # `ParsedExpression.evaluate(..., profile=...)`, and
@@ -77,4 +78,5 @@ __all__ = [
     # Constants
     "DEFAULT_MEMORY_LIMIT",
     "DEFAULT_OPERATION_LIMIT",
+    "MAX_TYPE_DEPTH",
 ]

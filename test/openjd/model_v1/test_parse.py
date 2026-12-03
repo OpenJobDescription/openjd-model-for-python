@@ -1546,12 +1546,14 @@ class TestSimpleActionValidation:
 
     def test_a_malformed_script_fails_to_parse(self) -> None:
         """The script is now a ``FormatString``, so unbalanced braces fail while parsing
-        the document. On 0.10.0 the template decoded and ``create_job`` raised."""
+        the document. On 0.10.0 the template decoded and ``create_job`` raised.
+        Since openjd-model 0.18.0 (openjd-rs#634) the message names the field."""
         template = self._template([{"name": "S", "bash": {"script": "echo {{ "}}], _FB1)
         with pytest.raises(DecodeValidationError) as excinfo:
             decode_job_template(template=template, supported_extensions=_FB1_EXPR)
         assert str(excinfo.value) == (
-            "'jobtemplate-2023-09' failed checks: Failed to parse interpolation expression "
+            "'jobtemplate-2023-09' failed checks: steps[0] -> bash -> script: "
+            "Failed to parse interpolation expression "
             "at [5, 8]. Reason: Braces mismatch.\n  echo {{ \n       ^~"
         )
 

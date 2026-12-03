@@ -173,6 +173,17 @@ impl PyEnvironmentTemplate {
             .map(|d| d.0.clone())
     }
 
+    /// The [`ModelProfile`](crate::model::profile::PyModelProfile) this
+    /// template declares: the revision from `specificationVersion` and the
+    /// extensions its `extensions:` field lists, as `JobTemplate.profile`
+    /// gives a Job Template's.
+    #[getter]
+    fn profile(&self) -> PyModelProfile {
+        PyModelProfile {
+            inner: self.inner.profile(),
+        }
+    }
+
     /// The `Environment` defined by this template — mirrors the
     /// `environment:` field in the YAML/JSON document.
     #[getter]

@@ -39,6 +39,12 @@ from openjd._openjd_rs import (
     # Structural types with no name collision
     StepTemplate,
     SimpleAction,
+    # ENV_PARAMS extension types (unstable upstream: decoding accepts a
+    # template that lists ENV_PARAMS only with
+    # ``CallerLimits(accept_unreleased_env_params=True)``).
+    EnvironmentActivation,
+    EnvironmentParameterDefinition,
+    ExprField,
     # JobParameterDefinition — 12 typed variants returned by
     # ``JobTemplate.parameter_definitions`` and
     # ``EnvironmentTemplate.parameter_definitions``.
@@ -116,6 +122,10 @@ __all__ = (
     "StepDependency",
     "StepScript",
     "StepTemplate",
+    # ENV_PARAMS extension types
+    "EnvironmentActivation",
+    "EnvironmentParameterDefinition",
+    "ExprField",
     # Disambiguating aliases (same classes; useful in pickle bytes
     # and where users want to be explicit about template vs job time)
     "TemplateAction",
