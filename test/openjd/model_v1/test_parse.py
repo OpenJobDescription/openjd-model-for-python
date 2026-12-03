@@ -768,6 +768,24 @@ class TestResolvedValueCapsAtTemplateValidation(object):
             caller_limits=CallerLimits(max_resolved_arg_len=100),
         )
 
+    def test_a_command_over_1024_characters_decodes(self) -> None:
+        """Since openjd-model 0.17.0 (openjd-rs#561) an action ``command`` has no
+        length limit of its own, as in v0. Before, a 2000-character command was
+        ``command:\\n\\texceeds 1024 characters.`` The caller cap still bounds it."""
+        template = self._template({"command": "x" * 2000})
+        assert decode_job_template(template=template, supported_extensions=[])
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(
+                template=template,
+                supported_extensions=[],
+                caller_limits=CallerLimits(max_resolved_arg_len=1500),
+            )
+        assert str(excinfo.value) == (
+            "1 validation error for JobTemplate\n"
+            "steps[0] -> script -> actions -> onRun -> command:\n"
+            "\tis 2000 characters, exceeding the maximum of 1500."
+        )
+
     def test_no_cap_accepts_any_length(self) -> None:
         """Negative control: omitting the cap imposes no limit, which is the only
         behaviour 0.8.0 had."""
@@ -1698,3 +1716,551 @@ class TestComprehensionShadowingInStepScripts:
             }
         )
         assert decoded.steps[0].name == "S"
+
+
+def _echo_step(on_run: Optional[dict[str, Any]] = None, **fields: Any) -> dict[str, Any]:
+    """A step named ``S`` whose ``onRun`` is ``on_run`` (``echo a`` by default),
+    with ``fields`` added to the step."""
+    step: dict[str, Any] = {
+        "name": "S",
+        "script": {"actions": {"onRun": on_run or {"command": "echo", "args": ["a"]}}},
+    }
+    step.update(fields)
+    return step
+
+
+_FAILED_CHECKS = "'jobtemplate-2023-09' failed checks: "
+
+
+class TestFormatStringFieldsRefuseNumbers:
+    """Since openjd-model 0.17.0 (openjd-rs#633) a number or boolean in a field that
+    takes a format string is a decode error, as it is in v0 (``String required``).
+    Before, v1 converted it to text, so ``args: [5]`` decoded as ``"5"``. On
+    openjd-model 0.16.0 every row here decoded except the host requirements, which
+    changed exception class: an attribute value ``5`` was ``ModelValidationError
+    ... value '5' contains invalid characters.``, and an amount or attribute
+    ``name: 5`` was ``ModelValidationError ... name '5' does not match capability
+    name pattern.``
+
+    A STRING or PATH range list is located at its task parameter definition, not at
+    the element, because that definition is read as a whole."""
+
+    @pytest.mark.parametrize(
+        "template, message",
+        [
+            pytest.param(
+                _one_step_template(name=123),
+                "name: invalid type: integer `123`, expected a string",
+                id="job name integer",
+            ),
+            pytest.param(
+                _one_step_template(name=True),
+                "name: invalid type: boolean `true`, expected a string",
+                id="job name boolean",
+            ),
+            pytest.param(
+                _one_step_template(steps=[_echo_step({"command": "echo", "args": [5]})]),
+                "steps[0] -> script -> actions -> onRun -> args[0]: "
+                "invalid type: integer `5`, expected a string",
+                id="args integer",
+            ),
+            pytest.param(
+                _one_step_template(steps=[_echo_step({"command": "echo", "args": [1.5]})]),
+                "steps[0] -> script -> actions -> onRun -> args[0]: "
+                "invalid type: floating point `1.5`, expected a string",
+                id="args float",
+            ),
+            pytest.param(
+                _one_step_template(steps=[_echo_step({"command": 5})]),
+                "steps[0] -> script -> actions -> onRun -> command: "
+                "invalid type: integer `5`, expected a string",
+                id="command",
+            ),
+            pytest.param(
+                _one_step_template(jobEnvironments=[{"name": "E", "variables": {"K": True}}]),
+                "jobEnvironments[0] -> variables -> K: "
+                "invalid type: boolean `true`, expected a string",
+                id="environment variable",
+            ),
+            pytest.param(
+                _one_step_template(
+                    steps=[
+                        {
+                            "name": "S",
+                            "script": {
+                                "actions": {"onRun": {"command": "echo"}},
+                                "embeddedFiles": [{"name": "f", "type": "TEXT", "data": 5}],
+                            },
+                        }
+                    ]
+                ),
+                "steps[0] -> script -> embeddedFiles[0] -> data: "
+                "invalid type: integer `5`, expected a string",
+                id="embedded file data",
+            ),
+            pytest.param(
+                _one_step_template(
+                    steps=[
+                        _echo_step(
+                            parameterSpace={
+                                "taskParameterDefinitions": [
+                                    {"name": "P", "type": "STRING", "range": [1, 2]}
+                                ]
+                            }
+                        )
+                    ]
+                ),
+                "steps[0] -> parameterSpace -> taskParameterDefinitions[0]: "
+                "invalid type: integer `1`, expected a string",
+                id="STRING range element",
+            ),
+            pytest.param(
+                _one_step_template(
+                    steps=[
+                        _echo_step(
+                            hostRequirements={
+                                "attributes": [{"name": "attr.custom.x", "anyOf": [5]}]
+                            }
+                        )
+                    ]
+                ),
+                "steps[0] -> hostRequirements -> attributes[0] -> anyOf[0]: "
+                "invalid type: integer `5`, expected a string",
+                id="attribute value",
+            ),
+            pytest.param(
+                _one_step_template(
+                    steps=[
+                        _echo_step(hostRequirements={"attributes": [{"name": 5, "anyOf": ["a"]}]})
+                    ]
+                ),
+                "steps[0] -> hostRequirements -> attributes[0] -> name: "
+                "invalid type: integer `5`, expected a string",
+                id="attribute name",
+            ),
+            pytest.param(
+                _one_step_template(
+                    steps=[_echo_step(hostRequirements={"amounts": [{"name": 5, "min": 1}]})]
+                ),
+                "steps[0] -> hostRequirements -> amounts[0] -> name: "
+                "invalid type: integer `5`, expected a string",
+                id="amount name",
+            ),
+            pytest.param(
+                _one_step_template(
+                    extensions=["FEATURE_BUNDLE_1"],
+                    steps=[{"name": "S", "bash": {"script": 5}}],
+                ),
+                "steps[0] -> bash -> script: invalid type: integer `5`, expected a string",
+                id="SimpleAction script",
+            ),
+        ],
+    )
+    def test_a_number_or_boolean_is_refused(self, template: dict[str, Any], message: str) -> None:
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_job_template(template=template, supported_extensions=["FEATURE_BUNDLE_1"])
+        assert str(excinfo.value) == _FAILED_CHECKS + message
+
+    def test_an_environment_template_variable_is_refused(self) -> None:
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_environment_template(
+                template={
+                    "specificationVersion": "environment-2023-09",
+                    "environment": {"name": "E", "variables": {"K": 5}},
+                }
+            )
+        assert str(excinfo.value) == (
+            "'environment-2023-09' failed checks: environment -> variables -> K: "
+            "invalid type: integer `5`, expected a string"
+        )
+
+    @pytest.mark.parametrize(
+        "step",
+        [
+            pytest.param(_echo_step({"command": "echo", "timeout": 5}), id="timeout"),
+            pytest.param(
+                _echo_step(hostRequirements={"amounts": [{"name": "amount.custom.x", "min": 1}]}),
+                id="amount min",
+            ),
+        ],
+    )
+    def test_control_numeric_fields_still_take_numbers(self, step: dict[str, Any]) -> None:
+        assert decode_job_template(template=_one_step_template(steps=[step]))
+
+
+class TestYamlCoreSchemaInFormatStringFields:
+    """``decode_job_template_str`` reads YAML with the YAML 1.2 Core schema, and v0
+    reads it as YAML 1.1. With openjd-model 0.17.0 (openjd-rs#633) refusing numbers in
+    format-string fields, ``1e3`` and ``0o17`` are numbers here and refused, where v0
+    keeps them as the strings ``"1e3"`` and ``"0o17"``. Before, v1 converted them to
+    ``"1000"`` and ``"15"``. In the other direction, ``yes``, ``.inf``, a timestamp
+    and a base-60 integer are strings here and ``String required`` in v0, before and
+    after."""
+
+    @staticmethod
+    def _args(value: str) -> str:
+        return (
+            "specificationVersion: jobtemplate-2023-09\n"
+            "name: J\n"
+            "steps:\n"
+            "- name: S\n"
+            "  script:\n"
+            "    actions:\n"
+            "      onRun:\n"
+            "        command: echo\n"
+            f"        args: [{value}]\n"
+        )
+
+    @pytest.mark.parametrize(
+        "value, message",
+        [
+            pytest.param("1e3", "invalid type: floating point `1000.0`, expected a string"),
+            pytest.param("0o17", "invalid type: integer `15`, expected a string"),
+            pytest.param("1_000", "invalid type: integer `1000`, expected a string"),
+        ],
+    )
+    def test_a_yaml_1_2_number_is_refused(self, value: str, message: str) -> None:
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_job_template_str(self._args(value))
+        assert str(excinfo.value) == (
+            _FAILED_CHECKS + "steps[0] -> script -> actions -> onRun -> args[0]: " + message
+        )
+
+    @pytest.mark.parametrize("value", ["yes", ".inf", "2001-12-14", "1:30"])
+    def test_a_yaml_1_1_only_scalar_is_a_string(self, value: str) -> None:
+        t = decode_job_template_str(self._args(value))
+        assert t.steps[0].script is not None
+        on_run = t.steps[0].script.actions.on_run
+        assert on_run.args is not None
+        assert [str(a) for a in on_run.args] == [value]
+
+
+class TestComplexExpressionsNeedExprInEveryFormatString:
+    """Since openjd-model 0.17.0 (openjd-rs#633), without EXPR every format-string
+    interpolation must be a bare dotted name, in every field, as v0 requires. Before,
+    only ``variables``, ``command``/``args`` and environment ``data`` were checked,
+    so every row here decoded on openjd-model 0.16.0. A parenthesized name is
+    complex too."""
+
+    _P = [{"name": "P", "type": "STRING", "default": "x"}]
+    _COMPLEX = "\n\tcomplex expressions require the EXPR extension."
+
+    @pytest.mark.parametrize(
+        "template, path",
+        [
+            pytest.param(
+                _one_step_template(name="{{ Param.P + 'a' }}", parameterDefinitions=_P),
+                "name:",
+                id="job name operator",
+            ),
+            pytest.param(
+                _one_step_template(name="J{{ (Param.P) }}", parameterDefinitions=_P),
+                "name:",
+                id="job name parenthesized",
+            ),
+            pytest.param(
+                _one_step_template(
+                    parameterDefinitions=_P,
+                    steps=[
+                        _echo_step(
+                            parameterSpace={
+                                "taskParameterDefinitions": [
+                                    {
+                                        "name": "T",
+                                        "type": "STRING",
+                                        "range": ["{{ Param.P.upper() }}"],
+                                    }
+                                ]
+                            }
+                        )
+                    ],
+                ),
+                "steps[0] -> parameterSpace -> taskParameterDefinitions[0] -> range[0]:",
+                id="range element",
+            ),
+            pytest.param(
+                _one_step_template(
+                    parameterDefinitions=_P,
+                    steps=[
+                        _echo_step(
+                            hostRequirements={
+                                "attributes": [
+                                    {"name": "attr.custom.x", "anyOf": ["{{ Param.P.upper() }}"]}
+                                ]
+                            }
+                        )
+                    ],
+                ),
+                "steps[0] -> hostRequirements -> attributes[0] -> anyOf[0]:",
+                id="attribute value",
+            ),
+            pytest.param(
+                _one_step_template(
+                    parameterDefinitions=_P,
+                    steps=[
+                        _echo_step(
+                            hostRequirements={
+                                "amounts": [{"name": "{{ 'amount.custom.a' }}", "min": 1}]
+                            }
+                        )
+                    ],
+                ),
+                "steps[0] -> hostRequirements -> amounts[0] -> name:",
+                id="amount name",
+            ),
+            pytest.param(
+                _one_step_template(
+                    parameterDefinitions=_P,
+                    steps=[
+                        _echo_step(
+                            hostRequirements={
+                                "attributes": [{"name": "{{ 'attr.custom.a' }}", "anyOf": ["x"]}]
+                            }
+                        )
+                    ],
+                ),
+                "steps[0] -> hostRequirements -> attributes[0] -> name:",
+                id="attribute name",
+            ),
+            pytest.param(
+                _one_step_template(
+                    parameterDefinitions=_P,
+                    steps=[
+                        {
+                            "name": "S",
+                            "script": {
+                                "actions": {"onRun": {"command": "echo"}},
+                                "embeddedFiles": [
+                                    {"name": "f", "type": "TEXT", "data": "{{ Param.P * 2 }}"}
+                                ],
+                            },
+                        }
+                    ],
+                ),
+                "steps[0] -> script -> embeddedFiles[0] -> data:",
+                id="step embedded file data",
+            ),
+            pytest.param(
+                _one_step_template(
+                    extensions=["FEATURE_BUNDLE_1"],
+                    parameterDefinitions=[{"name": "N", "type": "INT", "default": 5}],
+                    steps=[_echo_step({"command": "echo", "timeout": "{{ Param.N + 1 }}"})],
+                ),
+                "steps[0] -> script -> actions -> onRun -> timeout:",
+                id="timeout",
+            ),
+        ],
+    )
+    def test_a_complex_interpolation_is_refused(self, template: dict[str, Any], path: str) -> None:
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=template, supported_extensions=["FEATURE_BUNDLE_1"])
+        assert str(excinfo.value) == "1 validation error for JobTemplate\n" + path + self._COMPLEX
+
+    @pytest.mark.parametrize("ptype", ["STRING", "PATH"])
+    def test_a_whole_field_range_expression_is_refused(self, ptype: str) -> None:
+        template = _one_step_template(
+            parameterDefinitions=self._P,
+            steps=[
+                _echo_step(
+                    parameterSpace={
+                        "taskParameterDefinitions": [
+                            {"name": "T", "type": ptype, "range": "{{ [Param.P] }}"}
+                        ]
+                    }
+                )
+            ],
+        )
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=template)
+        assert str(excinfo.value) == (
+            "1 validation error for JobTemplate\n"
+            "steps[0] -> parameterSpace -> taskParameterDefinitions[0] -> range:\n"
+            "\tA range expression (format string) requires the EXPR extension."
+        )
+
+    def test_control_a_bare_name_decodes(self) -> None:
+        template = _one_step_template(name="J{{  Param.P  }}", parameterDefinitions=self._P)
+        assert decode_job_template(template=template).name == "J{{  Param.P  }}"
+
+
+class TestDecodeErrorsNameTheirLocation:
+    """Since openjd-model 0.18.0 (openjd-rs#634) a ``DecodeValidationError`` names
+    where decoding failed, on one line: ``'<version>' failed checks: <path>:
+    <message>``. Before, these rows had no path. An unknown key's path ends at the
+    key. A missing key's path ends at its parent, where v0's ends at the key. A
+    parameter definition is located at its list entry, because it is read as a
+    whole. A missing top-level key has no path."""
+
+    @pytest.mark.parametrize(
+        "template, message",
+        [
+            pytest.param(
+                _one_step_template(steps=[_echo_step({"command": "echo", "bogusKey": 1})]),
+                "steps[0] -> script -> actions -> onRun -> bogusKey: unknown field `bogusKey`, "
+                "expected one of `command`, `args`, `cancelation`, `timeout`",
+                id="unknown key",
+            ),
+            pytest.param(
+                _one_step_template(steps=[_echo_step({"args": ["a"]})]),
+                "steps[0] -> script -> actions -> onRun: missing field `command`",
+                id="missing key",
+            ),
+            pytest.param(
+                _one_step_template(parameterDefinitions=[{"name": "P", "type": "INT", "bogus": 1}]),
+                "parameterDefinitions[0]: unknown field `bogus`, expected one of `name`, "
+                "`description`, `default`, `allowedValues`, `minValue`, `maxValue`, "
+                "`userInterface`",
+                id="unknown key in a parameter definition",
+            ),
+            pytest.param(
+                {"specificationVersion": "jobtemplate-2023-09", "name": "J"},
+                "missing field `steps`",
+                id="missing top-level key",
+            ),
+        ],
+    )
+    def test_the_message_starts_with_the_path(self, template: dict[str, Any], message: str) -> None:
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_job_template(template=template)
+        assert str(excinfo.value) == _FAILED_CHECKS + message
+
+
+class TestOneEnvironmentWithWrapHooksPerSession:
+    """Since openjd-model 0.18.0 (openjd-rs#634) the rule that a Session enters at
+    most one Environment with wrap hooks (RFC 0008) is reported at the Step, names
+    the Environments, and is reported once for the Steps that share them. Before,
+    and in v0, it was ``jobEnvironments:\\n\\tonly one environment in the session
+    stack may define any of onWrapEnvEnter, onWrapTaskRun, onWrapEnvExit (RFC
+    0008).`` (``steps[0] -> stepEnvironments`` for a Step Environment)."""
+
+    _EXTS = ["WRAP_ACTIONS", "EXPR"]
+
+    @staticmethod
+    def _wrap(name: str) -> dict[str, Any]:
+        return {
+            "name": name,
+            "script": {
+                "actions": {
+                    "onWrapEnvEnter": {"command": "w"},
+                    "onWrapEnvExit": {"command": "w"},
+                    "onWrapTaskRun": {"command": "w", "args": ["{{ WrappedAction.Command }}"]},
+                }
+            },
+        }
+
+    def _decode_error(self, template: dict[str, Any]) -> str:
+        template["extensions"] = self._EXTS
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(template=template, supported_extensions=self._EXTS)
+        return str(excinfo.value)
+
+    def test_two_job_environments_shared_by_two_steps(self) -> None:
+        message = self._decode_error(
+            _one_step_template(
+                jobEnvironments=[self._wrap("Outer"), self._wrap("Inner")],
+                steps=[_echo_step(), dict(_echo_step(), name="S2")],
+            )
+        )
+        assert message == (
+            "1 validation error for JobTemplate\n"
+            "steps[0]:\n"
+            "\tthe Sessions of Steps 'S' and 'S2' would enter 2 Environments that define "
+            "wrap hooks (onWrapEnvEnter, onWrapTaskRun, onWrapEnvExit): 'Outer', 'Inner'. "
+            "A Session may have at most one Environment defining wrap hooks (RFC 0008)."
+        )
+
+    def test_a_job_environment_and_a_step_environment(self) -> None:
+        message = self._decode_error(
+            _one_step_template(
+                jobEnvironments=[self._wrap("Outer")],
+                steps=[_echo_step(stepEnvironments=[self._wrap("Inner")])],
+            )
+        )
+        assert message == (
+            "1 validation error for JobTemplate\n"
+            "steps[0]:\n"
+            "\tits Sessions would enter 2 Environments that define wrap hooks "
+            "(onWrapEnvEnter, onWrapTaskRun, onWrapEnvExit): 'Outer', 'Inner' "
+            "(stepEnvironments). A Session may have at most one Environment defining "
+            "wrap hooks (RFC 0008)."
+        )
+
+
+class TestOneErrorPerCause:
+    """Since openjd-model 0.18.0 (openjd-rs#634) one mistake gives one error. Each
+    test asserts the whole message, which pins the count. On openjd-model 0.16.0 a
+    bad step ``let`` gave 4 errors with ``hostRequirements`` and 3 without, an
+    Environment Template with neither ``script`` nor ``variables`` gave the same
+    error twice, and a script ``let`` shadowing a step ``let`` also reported a type
+    error in a Step Environment that read the outer binding."""
+
+    _RANGE_READS_X = {
+        "taskParameterDefinitions": [{"name": "T", "type": "INT", "range": "{{ x }}"}]
+    }
+
+    def _decode_error(self, step: dict[str, Any]) -> str:
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_job_template(
+                template=_one_step_template(extensions=["EXPR"], steps=[step]),
+                supported_extensions=["EXPR"],
+            )
+        return str(excinfo.value)
+
+    def test_a_step_let_that_does_not_parse(self) -> None:
+        step = _echo_step(
+            {"command": "echo", "args": ["{{ x }}"]},
+            let=["x = 1 +"],
+            hostRequirements={"amounts": [{"name": "amount.worker.vcpu", "min": 1}]},
+            parameterSpace=self._RANGE_READS_X,
+        )
+        assert self._decode_error(step) == (
+            "1 validation error for JobTemplate\n"
+            "steps[0] -> let[0]:\n"
+            "\tInvalid expression in let binding 'x': Syntax error: Expected an expression\n"
+            "  x = 1 +\n"
+            "      ^~~"
+        )
+
+    def test_a_step_let_that_fails_to_evaluate(self) -> None:
+        step = _echo_step(
+            {"command": "echo", "args": ["{{ x }}"]},
+            let=["x = 1 // 0"],
+            parameterSpace=self._RANGE_READS_X,
+        )
+        assert self._decode_error(step) == (
+            "1 validation error for JobTemplate\n"
+            "steps[0] -> let[0]:\n"
+            "\tInvalid expression in let binding 'x': Division by zero\n"
+            "  x = 1 // 0\n"
+            "      ~~^~~~"
+        )
+
+    def test_a_script_let_shadowing_a_step_let(self) -> None:
+        step = {
+            "name": "S",
+            "let": ["a = 1"],
+            "stepEnvironments": [{"name": "SE", "variables": {"V": "{{ a + 1 }}"}}],
+            "script": {
+                "let": ["a = 'x'"],
+                "actions": {"onRun": {"command": "echo", "args": ["{{ a }}"]}},
+            },
+        }
+        assert self._decode_error(step) == (
+            "1 validation error for JobTemplate\n"
+            "steps[0] -> script -> let[0]:\n"
+            "\t'a' shadows enclosing scope."
+        )
+
+    def test_an_environment_template_with_neither_script_nor_variables(self) -> None:
+        with pytest.raises(ModelValidationError) as excinfo:
+            decode_environment_template(
+                template={
+                    "specificationVersion": "environment-2023-09",
+                    "environment": {"name": "E"},
+                }
+            )
+        assert str(excinfo.value) == (
+            "1 validation error for EnvironmentTemplate\n"
+            "environment:\n"
+            "\tmust have at least one of 'script' or 'variables'."
+        )

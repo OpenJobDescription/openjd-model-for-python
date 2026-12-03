@@ -164,17 +164,28 @@ def parse_expr_or_raise(expr: str) -> Any:
         raise _ModelExpressionError(str(exc))
 
 
-def _static_validation_profile() -> ExprProfile:
+# Functions only a host context provides (RFC 0005).
+HOST_CONTEXT_FUNCTIONS = frozenset({"apply_path_mapping"})
+
+
+def _static_validation_profile(host_context: bool = True) -> ExprProfile:
     """Profile for static (parse-time) expression validation.
 
-    Uses ``HostContext.unresolved()`` so host-context-gated functions such as
-    ``apply_path_mapping`` resolve to unresolved values (valid) rather than
-    raising "Unknown function", while genuinely unknown functions still fail.
+    With ``host_context``, uses ``HostContext.unresolved()`` so
+    host-context-gated functions such as ``apply_path_mapping`` resolve to
+    unresolved values (valid) rather than raising "Unknown function", while
+    genuinely unknown functions still fail. That host context also leaves a
+    literal path unresolved (openjd-rs#611), since a worker's path format is
+    not known. Without it, the profile is the one a TEMPLATE-scope field is
+    resolved with at job creation: no host functions, and literal paths read
+    in the submitter's path format.
     """
+    if not host_context:
+        return ExprProfile.current()
     return ExprProfile.current().with_host_context(HostContext.unresolved())
 
 
-def static_validate_symbol_free(expr: str) -> None:
+def static_validate_symbol_free(expr: str, *, host_context: bool = True) -> None:
     """Statically validate an expression that references no free symbols.
 
     Catches literal/semantic errors that the Rust engine only raises at
@@ -187,7 +198,7 @@ def static_validate_symbol_free(expr: str) -> None:
     """
     try:
         _RustFormatString("{{ " + expr + " }}").validate_expressions(
-            {}, profile=_static_validation_profile()
+            {}, profile=_static_validation_profile(host_context)
         )
     except _RUST_EXPR_ERRORS as exc:
         raise _ModelExpressionError(str(exc))
@@ -225,7 +236,9 @@ def longest_defined_prefix(name: str, defined: set) -> Optional[str]:
     return None
 
 
-def validate_typed_expression(parsed: Any, *, typed_symbols: dict[str, str]) -> None:
+def validate_typed_expression(
+    parsed: Any, *, typed_symbols: dict[str, str], host_context: bool = True
+) -> None:
     """Statically validate a parsed expression against symbols of known EXPR
     type (provided as ``{dotted_name: expr_type_string}``). Catches type
     mismatches and invalid method/property access. Raises the model's
@@ -248,7 +261,7 @@ def validate_typed_expression(parsed: Any, *, typed_symbols: dict[str, str]) -> 
         # (no "cannot extract value from unresolved" boundary error to sniff for).
         parsed.typecheck(
             values=values,
-            profile=ExprProfile.current().with_host_context(HostContext.unresolved()),
+            profile=_static_validation_profile(host_context),
         )
     except _RUST_EXPR_ERRORS as exc:
         raise _ModelExpressionError(str(exc))

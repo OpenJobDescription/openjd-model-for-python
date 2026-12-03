@@ -6,7 +6,7 @@ import sys
 import pytest
 from pathlib import PurePath, PurePosixPath
 from openjd.expr import evaluate_expression, ExprValue, ExpressionError, SymbolTable
-from openjd.expr import PathFormat
+from openjd.expr import PathFormat, TypeCode
 
 HOST_PATH_FORMAT = PathFormat.WINDOWS if sys.platform == "win32" else PathFormat.POSIX
 
@@ -597,3 +597,19 @@ class TestPathFormatHashability:
         assert d[PathFormat.POSIX] == "p"
         assert d[PathFormat.WINDOWS] == "w"
         assert d[PathFormat.URI] == "u"
+
+
+class TestPathOfEmptyList:
+    """openjd-expr 0.18.0 (openjd-rs#576) adds a ``path(list[nulltype])``
+    overload: ``path([])``, and a ``path(...)`` of a comprehension that keeps
+    nothing, is ``path('.')`` in every format. Before, it raised ``No matching
+    signature for path(list[nulltype])``."""
+
+    @pytest.mark.parametrize("path_format", [PathFormat.POSIX, PathFormat.WINDOWS])
+    @pytest.mark.parametrize("expr", ["path([])", "path([s for s in ['a', 'b'] if False])"])
+    def test_empty_parts_are_the_current_directory(
+        self, expr: str, path_format: PathFormat
+    ) -> None:
+        result = evaluate_expression(expr, path_format=path_format)
+        assert result.type.type_code == TypeCode.PATH
+        assert result.item() == "."

@@ -38,6 +38,15 @@ pub(crate) fn py_str(py: Python<'_>, value: &str) -> PyResult<String> {
     Ok(PyString::new(py, value).repr()?.to_cow()?.into_owned())
 }
 
+/// An optional number as Python spells it: the number, or `None`.
+/// `Debug` would emit `Some(0)`, which evaluates to a `NameError`.
+pub(crate) fn py_opt_num<T: std::fmt::Display>(value: Option<T>) -> String {
+    match value {
+        Some(v) => v.to_string(),
+        None => "None".to_string(),
+    }
+}
+
 /// An optional `int` as Python spells it. `Debug` would emit `Some(0)`,
 /// which evaluates to a `NameError`.
 pub(crate) fn py_opt_int(value: Option<i32>) -> String {

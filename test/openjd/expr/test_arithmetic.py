@@ -238,15 +238,15 @@ class TestRoundToEven:
             ("round(0.875, 2)", 0.88),  # 0.875 is exact, rounds to even (0.88)
             ("round(0.25, 1)", 0.2),  # 0.25 is exact, rounds to even (0.2)
             ("round(0.75, 1)", 0.8),  # 0.75 is exact, rounds to even (0.8)
-            ("round(2.5, 0)", 2.0),  # 2.5 is exact, rounds to even (2.0)
-            ("round(3.5, 0)", 4.0),  # 3.5 is exact, rounds to even (4.0)
+            ("round(2.5, 0)", 2.0),  # rounds to even; an int since openjd-rs#567
+            ("round(3.5, 0)", 4.0),  # rounds to even; an int since openjd-rs#567
             # Negative values
             ("round(-0.125, 2)", -0.12),  # -0.125 rounds to even (-0.12)
             ("round(-0.375, 2)", -0.38),  # -0.375 rounds to even (-0.38)
             ("round(-0.25, 1)", -0.2),  # -0.25 rounds to even (-0.2)
             ("round(-0.75, 1)", -0.8),  # -0.75 rounds to even (-0.8)
-            ("round(-2.5, 0)", -2.0),  # -2.5 rounds to even (-2.0)
-            ("round(-3.5, 0)", -4.0),  # -3.5 rounds to even (-4.0)
+            ("round(-2.5, 0)", -2.0),  # rounds to even; an int since openjd-rs#567
+            ("round(-3.5, 0)", -4.0),  # rounds to even; an int since openjd-rs#567
         ],
     )
     def test_round_ndigits_half_to_even(self, expr: str, expected: float) -> None:
@@ -271,6 +271,53 @@ class TestRoundToEven:
         result = evaluate_expression(expr)
         assert result.item() == expected
         assert result.type.type_code == TypeCode.INT
+
+
+class TestRoundFloatNdigits:
+    """openjd-expr 0.17.0 (openjd-rs#567) changed ``round(x: float, ndigits)``.
+    With ``ndigits <= 0`` it returns ``int``, rounded half-to-even on the exact
+    value, and an ``int`` outside the 64-bit signed range is an integer
+    overflow error. Before, it returned a ``float``, so ``string(round(2.5, 0))``
+    was ``'2.0'``. With ``ndigits > 0`` it rounds the exact value once, as
+    CPython does, so ``round(2.675, 2)`` is 2.67, not 2.68. ``==`` and
+    ``pytest.approx`` cannot tell 2 from 2.0, so these tests check the type."""
+
+    @pytest.mark.parametrize(
+        "expr,expected",
+        [
+            ("round(3.7, 0)", 4),
+            ("round(2.5, 0)", 2),
+            ("round(-2.5, 0)", -2),
+            ("round(1234.5, -1)", 1230),
+            ("round(3550693609029500000.0, -6)", 3550693609029000000),
+        ],
+    )
+    def test_non_positive_ndigits_returns_int(self, expr: str, expected: int) -> None:
+        result = evaluate_expression(expr)
+        assert result.type.type_code == TypeCode.INT
+        assert type(result.item()) is int
+        assert result.item() == expected
+
+    def test_interpolated_text_has_no_fraction(self) -> None:
+        assert evaluate_expression("string(round(2.5, 0))").item() == "2"
+
+    def test_int_result_is_usable_as_an_int(self) -> None:
+        """``range(float)`` has no signature, so this raised before."""
+        assert evaluate_expression("len(range(round(25.0, -1)))").item() == 20
+
+    def test_positive_ndigits_rounds_the_exact_value_once(self) -> None:
+        result = evaluate_expression("round(2.675, 2)")
+        assert result.type.type_code == TypeCode.FLOAT
+        assert result.item() == 2.67
+
+    def test_int_result_out_of_range_overflows(self) -> None:
+        with pytest.raises(ExpressionError) as excinfo:
+            evaluate_expression("round(1e300, -1)")
+        assert str(excinfo.value) == (
+            "Integer overflow: result is outside the 64-bit signed range\n"
+            "  round(1e300, -1)\n"
+            "  ^~~~~~~~~~~~~~~~"
+        )
 
 
 class TestFloorCeilReturnType:

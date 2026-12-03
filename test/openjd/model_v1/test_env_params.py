@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import pickle
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -205,6 +206,7 @@ class TestStepDependency:
             parameters={"A": "{{Param.A}}", "B": 7, "C": [1, 2], "D": None},
         )
         loaded = pickle.loads(pickle.dumps(dep))
+        assert loaded == dep
         assert loaded.environment == "Lic"
         assert loaded.required is True
         assert loaded.enable_if == ExprField("Param.X")
@@ -214,6 +216,25 @@ class TestStepDependency:
         assert repr(dep) == (
             'StepDependency(environment="Lic", required=True, enableIf=..., parameters=...)'
         )
+
+    def test_a_format_string_without_braces_is_the_literal_string(self) -> None:
+        """Read by its text, as decoding reads ``"plain"``."""
+        dep = StepDependency(environment="E", parameters={"P": FormatString("plain")})
+        params = dep.parameters
+        assert params is not None
+        assert params["P"] == "plain" and type(params["P"]) is str
+        with_braces = StepDependency(environment="E", parameters={"P": FormatString("{{X}}")})
+        assert isinstance((with_braces.parameters or {})["P"], FormatString)
+
+    def test_equality_compares_every_field_and_is_unhashable(self) -> None:
+        a = StepDependency(depends_on="A")
+        assert a == StepDependency(depends_on="A")
+        assert a != StepDependency(step="A")
+        assert StepDependency(environment="E", parameters={"P": 1}) != StepDependency(
+            environment="E", parameters={"P": 2}
+        )
+        with pytest.raises(TypeError, match="unhashable"):
+            hash(a)
 
     def test_a_str_with_braces_must_parse(self) -> None:
         with pytest.raises(ExpressionError, match="Braces mismatch"):
@@ -256,9 +277,35 @@ class TestExprField:
         with pytest.raises(ValueError):
             ExprField(float("nan"))
 
-    def test_an_int_outside_i64_is_refused(self) -> None:
-        with pytest.raises(OverflowError):
-            ExprField(2**63)
+    @pytest.mark.parametrize("value", [2**63, 2**64 - 1])
+    def test_an_int_that_decoding_refuses_is_refused(self, value: int) -> None:
+        with pytest.raises(OverflowError, match="2\\*\\*63 to 2\\*\\*64 - 1"):
+            ExprField(value)
+
+    @pytest.mark.parametrize("value", [2**64, 2**70, -(2**63) - 1])
+    def test_an_int_outside_u64_and_i64_is_read_as_a_float(self, value: int) -> None:
+        """As decoding reads such a number: JSON number parsing gives a float."""
+        assert ExprField(value) == ExprField(float(value))
+        assert ExprField(value).kind == "float"
+        et = {
+            "specificationVersion": "environment-2023-09",
+            "extensions": _EXTS,
+            "environment": {"name": "E", "enableIf": value, "variables": {"A": "b"}},
+        }
+        tpl = decode_environment_template(
+            template=et, supported_extensions=_EXTS, caller_limits=_OPT_IN
+        )
+        assert tpl.environment.enable_if == ExprField(value)
+
+    def test_eq_defers_to_the_other_operand(self) -> None:
+        assert ExprField(1) == mock.ANY
+        assert [ExprField(1)] == [mock.ANY]
+        assert ExprField(1) != "1"
+
+    @pytest.mark.parametrize("value", ["\x01", "\u2028", "a'b\"c", 1.5, -0.0, True, None])
+    def test_repr_evaluates_back(self, value: Any) -> None:
+        f = ExprField(value)
+        assert eval(repr(f)) == f
 
 
 class TestEnvironmentActivation:
@@ -271,12 +318,25 @@ class TestEnvironmentActivation:
     def test_from_str_is_case_sensitive(self) -> None:
         assert EnvironmentActivation.from_str("always") is None
 
+    def test_members_are_not_ints(self) -> None:
+        assert EnvironmentActivation.ALWAYS != 0
+        assert len({EnvironmentActivation.ALWAYS, EnvironmentActivation.ALWAYS}) == 1
+
 
 class TestEnvironmentParameterDefinition:
     def test_construct_from_a_dict(self) -> None:
         d = EnvironmentParameterDefinition({"name": "P", "type": "PATH", "default": "/a"})
         assert (d.name, d.type_name, d.default) == ("P", "PATH", "/a")
         assert d.definition.default is None
+
+    def test_a_format_string_default_is_read_by_its_text(self) -> None:
+        """The ``default`` getter returns a FormatString; the constructor takes one."""
+        d = EnvironmentParameterDefinition(
+            {"name": "P", "type": "INT", "default": FormatString("{{Param.X}}")}
+        )
+        assert isinstance(d.default, FormatString) and d.default.raw() == "{{Param.X}}"
+        again = EnvironmentParameterDefinition({"name": "P", "type": "INT", "default": d.default})
+        assert isinstance(again.default, FormatString)
 
     def test_an_explicit_null_default_is_no_default(self) -> None:
         d = EnvironmentParameterDefinition({"name": "P", "type": "INT", "default": None})
@@ -319,6 +379,12 @@ class TestTemplateEnvironmentConstructor:
         assert defs is not None and defs[0].default == 1
         with pytest.raises(TypeError, match="env_parameter_definitions"):
             pickle.dumps(env)
+
+    def test_an_empty_definitions_list_pickles_as_an_empty_list(self) -> None:
+        env = pickle.loads(
+            pickle.dumps(TemplateEnvironment(name="E", env_parameter_definitions=[]))
+        )
+        assert env.env_parameter_definitions == []
 
     @pytest.mark.parametrize(
         "description, message",

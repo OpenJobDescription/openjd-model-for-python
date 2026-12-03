@@ -57,13 +57,18 @@ impl PyJob {
             .collect()
     }
 
+    /// The job's parameters as a new `dict`, in openjd-model's order: the
+    /// job template's parameters in definition order, then any other entry
+    /// (such as one an environment template contributes) in byte-wise name
+    /// order (openjd-rs#639). Built as a `dict` rather than collected into a
+    /// `HashMap`, which would lose that order.
     #[getter]
-    fn parameters(&self) -> HashMap<String, PyJobParameter> {
-        self.inner
-            .parameters
-            .iter()
-            .map(|(k, v)| (k.clone(), PyJobParameter { inner: v.clone() }))
-            .collect()
+    fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
+        let d = pyo3::types::PyDict::new(py);
+        for (k, v) in &self.inner.parameters {
+            d.set_item(k, PyJobParameter { inner: v.clone() })?;
+        }
+        Ok(d)
     }
 
     #[getter]

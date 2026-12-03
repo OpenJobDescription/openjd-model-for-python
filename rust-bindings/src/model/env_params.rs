@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyTuple, PyType};
+use pyo3::types::{PyDict, PyStringMethods, PyTuple, PyType};
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::*;
 
@@ -111,17 +111,20 @@ pub(crate) fn env_param_value_to_py<'py>(
 }
 
 /// Read an `EnvironmentParameterValue` from Python the way decoding reads
-/// one from a template: a `FormatString`, or a `str` containing `{{`, is a
-/// format string (a `str` that does not parse raises `ExpressionError`, as
-/// `FormatString(...)` does); anything
-/// else is a literal, converted to JSON.
+/// one from a template: a `str`, or a `FormatString`'s text, that contains
+/// `{{` is a format string (a `str` that does not parse raises
+/// `ExpressionError`, as `FormatString(...)` does), and a `str` without `{{`
+/// is the literal string. Anything else is a literal, converted to JSON.
 pub(crate) fn env_param_value_from_py(
     obj: &Bound<'_, PyAny>,
 ) -> PyResult<EnvironmentParameterValue> {
-    if let Ok(fs) = obj.extract::<PyFormatString>() {
-        return Ok(EnvironmentParameterValue::FormatString(fs.inner));
-    }
-    if let Ok(s) = obj.extract::<String>() {
+    // A `FormatString` is read by its text, as decoding reads a string, so
+    // one without `{{` is the literal string.
+    let text = match obj.extract::<PyFormatString>() {
+        Ok(fs) => Some(fs.inner.raw().to_string()),
+        Err(_) => obj.extract::<String>().ok(),
+    };
+    if let Some(s) = text {
         if s.contains("{{") {
             return FormatString::new(&s)
                 .map(EnvironmentParameterValue::FormatString)
@@ -169,7 +172,6 @@ pub(crate) fn env_param_value_map_from_py(
     module = "openjd.model._v1.template",
     name = "EnvironmentActivation",
     eq,
-    eq_int,
     hash,
     frozen,
     from_py_object
@@ -286,11 +288,20 @@ impl PyExprField {
         } else if value.is_instance_of::<PyBool>() {
             ExprField::Bool(value.extract()?)
         } else if value.is_instance_of::<PyInt>() {
-            ExprField::Int(value.extract().map_err(|_| {
-                pyo3::exceptions::PyOverflowError::new_err(
-                    "an ExprField integer must fit a signed 64-bit integer",
-                )
-            })?)
+            // As decoding reads a template number: an i64 is `Int`, one
+            // above i64::MAX that fits u64 is refused, and any other is read
+            // as the nearest float, as JSON number parsing reads it.
+            if let Ok(i) = value.extract::<i64>() {
+                ExprField::Int(i)
+            } else if value.extract::<u64>().is_ok() {
+                return Err(pyo3::exceptions::PyOverflowError::new_err(
+                    "an ExprField integer from 2**63 to 2**64 - 1 is refused, as \
+                     decoding refuses it",
+                ));
+            } else {
+                let f: f64 = value.call_method0("__float__")?.extract()?;
+                ExprField::Float(f)
+            }
         } else if value.is_instance_of::<PyFloat>() {
             let f: f64 = value.extract()?;
             if !f.is_finite() {
@@ -351,10 +362,8 @@ impl PyExprField {
         self.inner.as_bool()
     }
 
-    fn __eq__(&self, other: &Bound<'_, PyAny>) -> bool {
-        other
-            .extract::<PyExprField>()
-            .is_ok_and(|o| o.inner == self.inner)
+    fn __eq__(&self, other: PyRef<'_, Self>) -> bool {
+        other.inner == self.inner
     }
 
     fn __hash__(&self) -> u64 {
@@ -372,16 +381,11 @@ impl PyExprField {
         h.finish()
     }
 
-    fn __repr__(&self) -> String {
-        match &self.inner {
-            ExprField::Bool(b) => format!("ExprField({})", if *b { "True" } else { "False" }),
-            ExprField::Int(i) => format!("ExprField({i})"),
-            ExprField::Float(f) => format!("ExprField({f:?})"),
-            ExprField::Expression(s) => format!("ExprField({s:?})"),
-            ExprField::Null => "ExprField(None)".to_string(),
-            #[allow(unreachable_patterns)]
-            _ => "ExprField(?)".to_string(),
-        }
+    /// `ExprField(<value>)`, with the value as Python's `repr` writes it,
+    /// so the text evaluates back to an equal `ExprField`.
+    fn __repr__(&self, py: Python<'_>) -> PyResult<String> {
+        let value = self.value(py)?;
+        Ok(format!("ExprField({})", value.repr()?.to_cow()?))
     }
 
     #[allow(clippy::type_complexity)]
@@ -423,6 +427,14 @@ pub(crate) struct PyEnvironmentParameterDefinition {
 impl PyEnvironmentParameterDefinition {
     #[new]
     fn new(definition: &Bound<'_, PyDict>) -> PyResult<Self> {
+        // A `FormatString` default, as the `default` getter returns one, is
+        // read by its text.
+        let definition = definition.copy()?;
+        if let Some(d) = definition.get_item("default")? {
+            if let Ok(fs) = d.extract::<PyFormatString>() {
+                definition.set_item("default", fs.inner.raw())?;
+            }
+        }
         let value = py_to_json(definition.as_any())?;
         let inner: EnvironmentParameterDefinition = serde_json::from_value(value)
             .map_err(|e| super::errors::PyDecodeValidationError::new_err(e.to_string()))?;

@@ -772,9 +772,14 @@ class ExprField:
         included (even a constant one such as `"true"`).
         """
 
-    def __eq__(self, other: typing.Any) -> builtins.bool: ...
+    def __eq__(self, other: ExprField) -> builtins.bool: ...
     def __hash__(self) -> builtins.int: ...
-    def __repr__(self) -> builtins.str: ...
+    def __repr__(self) -> builtins.str:
+        r"""
+        `ExprField(<value>)`, with the value as Python's `repr` writes it,
+        so the text evaluates back to an equal `ExprField`.
+        """
+
     def __reduce__(self) -> tuple[type, tuple]: ...
 
 @typing.final
@@ -1348,7 +1353,15 @@ class Job:
     @property
     def steps(self) -> builtins.list[Step]: ...
     @property
-    def parameters(self) -> builtins.dict[builtins.str, JobParameter]: ...
+    def parameters(self) -> builtins.dict[builtins.str, JobParameter]:
+        r"""
+        The job's parameters as a new `dict`, in openjd-model's order: the
+        job template's parameters in definition order, then any other entry
+        (such as one an environment template contributes) in byte-wise name
+        order (openjd-rs#639). Built as a `dict` rather than collected into a
+        `HashMap`, which would lose that order.
+        """
+
     @property
     def job_environments(self) -> typing.Optional[builtins.list[Environment]]: ...
     @property
@@ -3210,9 +3223,10 @@ class TemplateEnvironment:
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]:
         r"""
-        Pickle support. An Environment with `env_parameter_definitions`
-        raises `TypeError`, since an `EnvironmentParameterDefinition` does
-        not pickle; every other field round-trips.
+        Pickle support. An Environment with a non-empty
+        `env_parameter_definitions` raises `TypeError`, since an
+        `EnvironmentParameterDefinition` does not pickle; every other field,
+        and an empty list, round-trips.
         """
 
 @typing.final
@@ -3415,6 +3429,12 @@ class TemplateStepDependency:
     def is_required(self) -> builtins.bool:
         r"""
         `required` with its default applied: `True` when absent.
+        """
+
+    def __eq__(self, other: TemplateStepDependency) -> builtins.bool:
+        r"""
+        Equal when every field is equal, as openjd-model's `StepDependency`
+        compares. Not hashable, since the class is not frozen.
         """
 
     def __repr__(self) -> builtins.str: ...

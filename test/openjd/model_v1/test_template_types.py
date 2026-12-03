@@ -179,11 +179,13 @@ class TestEnvironmentTemplateAccessors:
         [
             ("a\x01b", "Description contains control characters"),
             ("x" * 2049, "2048"),
+            ("", "Description should have at least 1 character"),
         ],
     )
     def test_decoding_checks_the_description(self, description, message):
         """Decoding checks every ``<Description>`` (Template Schemas §7.2)
-        at its path (openjd-model 0.18.0)."""
+        at its path (openjd-model 0.18.0). An empty one is refused since
+        openjd-model 0.17.0 (openjd-rs#633); before, it decoded."""
         with pytest.raises(DecodeValidationError) as excinfo:
             decode_environment_template(
                 template={
@@ -197,6 +199,46 @@ class TestEnvironmentTemplateAccessors:
             )
         assert "environment -> description" in str(excinfo.value)
         assert message in str(excinfo.value)
+
+
+class TestEmptyDescriptionIsRefused:
+    """Since openjd-model 0.17.0 (openjd-rs#633) decoding refuses ``description: ""``
+    in every ``<Description>`` field (Template Schemas §7.2: at least 1 character),
+    as v0 does (``String should have at least 1 character``). On openjd-model 0.16.0
+    each row decoded. A parameter definition is located at its list entry, because
+    it is read as a whole."""
+
+    _STEP = {"name": "S", "script": {"actions": {"onRun": {"command": "echo"}}}}
+
+    @pytest.mark.parametrize(
+        "overrides, path",
+        [
+            pytest.param({"description": ""}, "description", id="job"),
+            pytest.param(
+                {"steps": [dict(_STEP, description="")]}, "steps[0] -> description", id="step"
+            ),
+            pytest.param(
+                {"parameterDefinitions": [{"name": "P", "type": "STRING", "description": ""}]},
+                "parameterDefinitions[0]",
+                id="parameter definition",
+            ),
+            pytest.param(
+                {"jobEnvironments": [{"name": "E", "description": "", "variables": {"K": "v"}}]},
+                "jobEnvironments[0] -> description",
+                id="job environment",
+            ),
+        ],
+    )
+    def test_an_empty_description_is_refused(self, overrides, path):
+        with pytest.raises(DecodeValidationError) as excinfo:
+            _job_template(**overrides)
+        assert str(excinfo.value) == (
+            f"'jobtemplate-2023-09' failed checks: {path}: "
+            "Validation error: Description should have at least 1 character"
+        )
+
+    def test_control_a_single_space_is_kept(self):
+        assert _job_template(description=" ").description == " "
 
 
 class TestStepTemplate:

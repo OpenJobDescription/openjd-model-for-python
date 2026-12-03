@@ -157,3 +157,58 @@ class TestInt64FloatUnaffected:
         # Unary negation removes pass-through, so shortest repr
         result = evaluate_expression("-9223372036854775809.0")
         assert str(result) == "-9.223372036854776e+18"
+
+
+class TestInt64MinInRanges:
+    """openjd-expr 0.18.0 (openjd-rs#633) accepts -2^63 as a range value and
+    endpoint in ``RangeExpr``, ``range_expr(...)`` and an ``ExprValue`` of type
+    ``range_expr``. Before, ``RangeExpr("-9223372036854775808")`` raised
+    ``Invalid integer '9223372036854775808'`` and ``range_expr([...])`` with
+    -2^63 raised ``Integer overflow``. A step of -2^63 is an integer overflow
+    error, and a range with more than 2^63 - 1 values reports that
+    limit."""
+
+    MIN = -9223372036854775808
+
+    def test_range_expr_class_accepts_int64_min(self) -> None:
+        from openjd.expr import RangeExpr
+
+        r = RangeExpr("-9223372036854775808")
+        assert len(r) == 1
+        assert list(RangeExpr("-9223372036854775808--9223372036854775806")) == [
+            self.MIN,
+            self.MIN + 1,
+            self.MIN + 2,
+        ]
+
+    def test_range_expr_function_accepts_int64_min(self) -> None:
+        result = evaluate_expression("range_expr('-9223372036854775808--9223372036854775806')[0]")
+        assert result.item() == self.MIN
+        result = evaluate_expression("range_expr([-9223372036854775807 - 1])")
+        assert str(result) == "-9223372036854775808"
+
+    def test_expr_value_accepts_int64_min(self) -> None:
+        from openjd.expr import ExprType, ExprValue
+
+        value = ExprValue("-9223372036854775808", ExprType("range_expr"))
+        assert str(value) == "-9223372036854775808"
+
+    def test_too_many_values(self) -> None:
+        from openjd.expr import ExprType, ExprValue, RangeExpr, RangeExprError
+
+        message = "Range expression has too many values; the maximum is 9223372036854775807"
+        with pytest.raises(RangeExprError) as range_info:
+            RangeExpr("-9223372036854775808-0")
+        assert str(range_info.value) == message
+        with pytest.raises(ValueError) as value_info:
+            ExprValue("-9223372036854775808-0", ExprType("range_expr"))
+        assert str(value_info.value) == (
+            f"Cannot convert '-9223372036854775808-0' to range_expr: {message}"
+        )
+
+    def test_int64_min_step_overflows(self) -> None:
+        from openjd.expr import RangeExpr, RangeExprError
+
+        with pytest.raises(RangeExprError) as exc_info:
+            RangeExpr("0-10:-9223372036854775808")
+        assert str(exc_info.value) == "Integer overflow: result is outside the 64-bit signed range"

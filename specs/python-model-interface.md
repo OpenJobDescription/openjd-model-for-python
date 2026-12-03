@@ -161,6 +161,42 @@ The `ModelProfile` type is used as an *output* of decoding (via
 It is not an input to `decode_*_template` itself — that function takes
 a flat list of strings, mirroring the Rust crate.
 
+Only a string is accepted in a format-string field. A number or boolean
+raises `DecodeValidationError` (openjd-model 0.17.0, openjd-rs#633):
+``'jobtemplate-2023-09' failed checks: steps[0] -> script -> actions -> onRun -> args[0]: invalid type: integer `5`, expected a string``.
+v0 raises `String required`.
+Before, v1 converted the value to text. A number in an amount or
+attribute `name` or an attribute value was a `ModelValidationError`
+before and is a `DecodeValidationError` now. `timeout`,
+`notifyPeriodInSeconds` and amount `min`/`max` still accept numbers.
+
+Without EXPR, every format-string interpolation must be a bare dotted
+name, in every field (openjd-model 0.17.0, openjd-rs#633). Anything else,
+a parenthesized name included, raises `ModelValidationError` at the
+field with `complex expressions require the EXPR extension.`, and a
+range written as one expression raises `A range expression (format string)
+requires the EXPR extension.` Before, only `variables`, `command`,
+`args` and environment `data` were checked. v0 refuses the same
+templates with a parse error.
+
+An action `command` has no length limit of its own since openjd-model
+0.17.0 (openjd-rs#561), as in v0. Before, a command over 1024 characters
+was refused. `CallerLimits(max_resolved_arg_len=...)` still bounds it.
+
+These `openjd.expr` changes also affect decoding, in v0 and v1 alike. A
+literal path in a host-scope field such as `args` is left
+unresolved (openjd-expr 0.18.0, openjd-rs#611), so
+`{{ int(path('C:\\a\\5').name) }}` decodes there. A TEMPLATE-scope field
+(job `name`, a `timeout`, a range element, a step `let`) is checked
+without a host context, so `{{ int(path('a/b').name) }}` there still
+fails to decode with `Cannot convert 'b' to int`. A subscript is checked
+against its receiver's type (openjd-expr 0.18.1, openjd-rs#626):
+`Param.P[0]` on a PATH parameter fails with `Cannot subscript type path`,
+and on INT, FLOAT and BOOL the message is `Cannot subscript type int`
+(`float`, `bool`). `round(x, n)` with `n <= 0` returns an int and rounds
+the exact value (openjd-expr 0.17.0, openjd-rs#567), so a name
+`J{{ round(2.5, 0) }}` gives `J2`, where it gave `J2.0`.
+
 #### `decode_job_template_str`
 
 Decode directly from a YAML or JSON string — no intermediate dict.
@@ -191,6 +227,13 @@ diagnostics on parse failures.
 
 ``decode_job_template_str`` accepts the same ``supported_extensions``
 and ``caller_limits`` kwargs as :func:`decode_job_template`.
+
+The YAML is read with the YAML 1.2 Core schema, where v0 reads YAML 1.1.
+So `1e3`, `0o17` and `1_000` are numbers and refused in a format-string
+field (openjd-model 0.17.0, openjd-rs#633), where v0 reads `1e3` and
+`0o17` as strings. In the other direction, `yes`, `no`, `on`, `off`,
+`.inf`, timestamps and base-60 integers such as `1:30` are strings here
+and `String required` in v0.
 
 #### `decode_environment_template`
 
@@ -286,6 +329,15 @@ absolute default is returned as written, and a relative one may escape
 value is joined to `current_working_dir`. Joined values are lexically
 normalized; an absolute submitted value is returned as written. A default's
 constraints are checked against the joined value. URI values are refused. Violations raise `DecodeValidationError` (openjd-rs#421).
+A `..` that a relative working directory cannot cancel is kept, so
+`rel/dir` and `../../../x` give `../x` (openjd-model 0.17.0,
+openjd-rs#633). Before, it was dropped. v0 does not normalize.
+
+STRING and PATH `minLength`/`maxLength` count characters (Unicode scalar
+values), not bytes, as v0 does (openjd-model 0.17.0, openjd-rs#615).
+`-9223372036854775808` is a valid integer in a RANGE_EXPR value or
+default, in an INT task parameter range and in a `range_expr()` argument
+(openjd-model 0.17.0, openjd-rs#633), as in v0.
 
 A FLOAT given as a number, as a default, a `LIST[FLOAT]` item or a
 value, is written the way Python's `repr(float)` writes it, with zero
@@ -603,6 +655,12 @@ job.job_environments        # Optional[list[Environment]]
 job.jobEnvironments         # same (camelCase alias)
 ```
 
+`job.parameters` lists the parameters of the job template in definition order,
+then the other entries, from environment templates, in byte-wise name order
+(openjd-model 0.18.0, openjd-rs#639). An environment parameter that the job
+template also defines keeps the place it has in the job template. Before, the order changed from one
+`create_job` call to the next. v0 gives definition order.
+
 ### `Step`
 
 A step within a job.
@@ -754,10 +812,10 @@ F.range                                 # list[int] | RangeExpr  (INT only)
 | `StringTaskParameter` | `TaskParameterType.STRING` | `list[str]` |
 | `PathTaskParameter` | `TaskParameterType.PATH` | `list[str]` |
 
-None of these four carry a `chunks` field — only `ChunkIntTaskParameter`
-does. (The underlying Rust struct has `chunks: Option<ResolvedChunks>`
-on the `Int` variant for shape reasons, but no resolver path ever
-populates it; the binding mirrors the runtime *behaviour*.)
+None of these four carry a `chunks` field. Only `ChunkIntTaskParameter`
+does, and since openjd-model 0.17.0 (openjd-rs#612) the Rust `Int`
+variant has no `chunks` field either: a chunked parameter is `CHUNK[INT]`
+and nothing else.
 
 `FloatTaskParameter.range` is numeric, so it does not show the decimal
 places a `<floatstring>` range element was written with. A range element
@@ -944,11 +1002,15 @@ env_parameter_definitions=None, activation=None, host_requirements=None,
 enable_if=None, exclusive_group=None)` builds one. `description` is checked as
 decoding checks a `<Description>` (Template Schemas §7.2: 1 to 2048 characters,
 no control character other than newline, carriage return and tab) and raises
-`DecodeValidationError` otherwise. Before openjd-model 0.18.0 any string was
-kept. The constructor checks no other field: template validation checks the
+`DecodeValidationError` otherwise. Before openjd-model 0.18.0 the constructor
+kept any string. The constructor checks no other field: template validation checks the
 ENV_PARAMS fields when the Environment is part of a decoded template. Decoding checks every
 `<Description>` the same way, at its path:
 `environment -> description: Validation error: Description contains control characters`.
+Decoding has refused an empty description in the job, a step, an
+environment and a parameter definition since openjd-model 0.17.0
+(openjd-rs#633), with `Validation error: Description should have at
+least 1 character`. Before, it decoded.
 
 An Environment pickles, except one with `env_parameter_definitions`, which
 raises `TypeError` because `EnvironmentParameterDefinition` does not pickle.
@@ -1424,6 +1486,19 @@ are told apart by the message rather than the type — the adaptive refusal
 says `Items cannot be retrieved by index because the parameter space uses
 adaptive chunking.` where a real overrun says `index out of range`.
 
+Chunk order and sizes match the v0 reference since openjd-model 0.17.0
+(openjd-rs#633). An adaptive `CHUNK[INT]` parameter iterates innermost
+in every product, where it used to iterate outermost when written first
+in the combination. Static `NONCONTIGUOUS` chunking spreads leftover
+values evenly, so `1-10` in chunks of 3 gives `1-3`, `4,5`, `6-8`,
+`9,10`, where it gave `1-3`, `4-6`, `7,8`, `9,10`.
+
+Building an iterator over a directly built `StepParameterSpace` with two
+`CHUNK[INT]` parameters raises `DecodeValidationError`: `Task parameters
+'A' and 'B' are both CHUNK[INT]: only one CHUNK[INT] parameter is
+allowed per step.` (openjd-model 0.17.0, openjd-rs#612). Before, it
+iterated and used only the chunk settings of the first parameter.
+
 ### `StepDependencyGraph`
 
 Step dependency graph for topological ordering.
@@ -1785,7 +1860,8 @@ union dispatch ran the field validators inside the decode call. The v1
 binding splits the two phases: ``DecodeValidationError`` is raised
 strictly for schema-level failures the binding can detect before
 constructing the typed model (missing/unknown ``specificationVersion``,
-unknown fields under strict mode, unparseable JSON/YAML, etc.), and
+unknown fields under strict mode, a value of the wrong type such as a
+number in a format-string field, unparseable JSON/YAML, etc.), and
 ``ModelValidationError`` is raised for everything caught by the model
 validator that runs once the decoded shape is in hand (the at-least-one-
 step rule, parameter-definition invariants, step-name uniqueness, etc.).
@@ -1828,13 +1904,34 @@ more concise phrasing — correct singular/plural agreement
 phrasings like ``"Value (Y) for parameter X must be at most Z."``.
 
 Match by exception class and the field path inside the message
-(both bindings emit the path-prefix shape
-``steps[0] -> script -> actions -> onRun -> command:\\n\\tmust not be empty.``)
-rather than by literal message bytes. Downstream tooling that
+rather than by literal message bytes. A ``ModelValidationError``, and
+every v0 error, puts each path on its own line
+(``steps[0] -> script -> actions -> onRun -> command:\\n\\tmust not be empty.``).
+A v1 ``DecodeValidationError`` is one line,
+``'<version>' failed checks: <path>: <message>`` (openjd-model 0.18.0,
+openjd-rs#634). An unknown key's path ends at the key. A missing key's
+path ends at its parent, where v0's ends at the key. A parameter
+definition or a task parameter definition is located at its list entry,
+and a missing top-level key has no path. Downstream tooling that
 greps the entire message for v0 wording will need to update its
 patterns; tooling that catches the exception class and reads
 ``e.field`` / ``e.location`` (where exposed) will continue to
 work.
+
+openjd-model 0.18.0 (openjd-rs#634) also reports one error for one
+mistake: a bad step `let`, an Environment Template with neither `script`
+nor `variables`, and a script `let` that shadows a step `let` each give
+one error, where they gave two to four.
+
+**Wrap hooks divergence from v0.** The rule that a Session enters at
+most one Environment with wrap hooks (RFC 0008) is reported at the Step
+since openjd-model 0.18.0 (openjd-rs#634), names the Environments, and
+is reported once for Steps that share them:
+``steps[0]:\\n\\tthe Sessions of Steps 'S' and 'S2' would enter 2 Environments that define wrap hooks (onWrapEnvEnter, onWrapTaskRun, onWrapEnvExit): 'Outer', 'Inner'. A Session may have at most one Environment defining wrap hooks (RFC 0008).``
+v0 keeps the old message at ``jobEnvironments`` (or
+``steps[0] -> stepEnvironments``): ``only one environment in the session
+stack may define any of onWrapEnvEnter, onWrapTaskRun, onWrapEnvExit
+(RFC 0008).``
 
 ## Pickle Support
 

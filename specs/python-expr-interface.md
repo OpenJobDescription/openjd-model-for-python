@@ -140,7 +140,9 @@ openjd-expr 0.18.0 (openjd-rs#578), `ExprType(code, params)`,
 (64)`) for a type deeper than that; before, such a type was built and `==`,
 `hash` and `str` on it could overflow the stack. A type parsed from a string
 stops at 10 levels of nesting (11 deep), and deeper text raises `ValueError`,
-as any unparsable type string does.
+as any unparsable type string does. `ExprType` pickles through that string, so
+a type deeper than 11 levels pickles but `pickle.loads` raises `ValueError`
+(a strict xfail in `test/openjd/expr/test_known_gaps.py`).
 
 ### `TypeCode`
 
@@ -455,6 +457,12 @@ evaluate_expression("apply_path_mapping('/p')", profile=profile)
 # returns ExprValue.unresolved("path")
 ```
 
+Since openjd-expr 0.18.0 (openjd-rs#611), `HostContext.unresolved()` also makes
+every `path(...)` overload and `with_number(string, int)` return
+`unresolved[T]`, because the worker's path format is not known yet:
+`path('/a/b').name` is `unresolved[string]`, where `HostContext.none()` gives
+`'b'`. A call that matches no signature, such as `path(1)`, still raises.
+
 **Equality and hashability.** Both `HostContext` and `ExprProfile`
 implement `__eq__` and `__hash__`.
 
@@ -573,6 +581,14 @@ r2 = parsed.evaluate_with_metrics(values={"Param.N": 5})
 # the earlier large evaluation.
 r1.operation_count > r2.operation_count
 ```
+
+Since openjd-expr 0.18.1 (openjd-rs#368), each regex pattern cached during an
+evaluation, at most 32 of them, counts 1 MiB plus its length toward
+`memory_limit` and `peak_memory`, and a cache miss costs `len(pattern)`
+operations. A pattern that does not fit the budget is compiled for that call
+and not counted. `re_search('abc', 'b') != null` has a `peak_memory` above
+1 MiB, and an expression that uses a regex can exceed a `memory_limit` it fit
+in before.
 
 ### `EvalResult`
 
@@ -777,8 +793,11 @@ A `RangeExpr` is kept in the canonical form of Template Schemas
 Two `RangeExpr`s are equal exactly when they have the same values.
 Every constructor raises `RangeExprError` when the canonical form would
 have more than 50,000 runs, and parsing accepts at most 50,000
-comma-separated elements. Values can be any 64-bit integer except the
-most negative one. The pure-Python
+comma-separated elements. A value or endpoint can be any 64-bit integer,
+-2^63 included (openjd-expr 0.18.0, openjd-rs#633; before, -2^63 was
+refused). A step of -2^63 is an integer overflow error, and a range with
+more than 2^63 - 1 values raises `RangeExprError` (`Range expression has too
+many values; the maximum is 9223372036854775807`). The pure-Python
 `openjd.model._range_expr.IntRangeExpr` follows the input's elements
 instead.
 
@@ -857,6 +876,11 @@ result = fs.resolve(st)
 result.item()             # 43
 result.type.type_code     # TypeCode.INT
 ```
+
+`has_complex_expressions()` returns `False` only when every interpolation is
+a bare dotted name. A name in parentheses, such as `{{ (Param.X) }}`, or one
+with a comment or a line continuation in it, counts as complex (openjd-expr
+0.18.0, openjd-rs#633; before, these returned `False`).
 
 **Static validation.** ``validate_expressions(symtab, *, profile=None)``
 walks every ``{{...}}`` segment and evaluates it
@@ -998,6 +1022,30 @@ A computed float is written as Python's `repr(float)` writes it,
 including a shortest-digit tie, which rounds to even:
 `string(1000000000000000.25 * 1.0)` is `"1000000000000000.2"`
 (openjd-expr 0.15.0, openjd-rs#539; before, ties rounded up).
+
+`round(x, ndigits)` on a float returns `int` when `ndigits <= 0` and `float`
+otherwise. It rounds the exact value half to even, as CPython does, so
+`round(2.675, 2)` is `2.67`. An `int` result outside the 64-bit signed range
+is an integer overflow error (openjd-expr 0.17.0, openjd-rs#567; before, it
+returned a float, so `string(round(2.5, 0))` was `"2.0"` and is now `"2"`).
+
+Since openjd-expr 0.18.0 (openjd-rs#570), `re_sub` rejects a replacement that
+contains a control character other than tab, newline or carriage return
+(`Control characters in replacement strings are not supported (U+0001)`). A
+non-raw `'\1'` is U+0001, so it gets this error. A `\u` or `\U` escape that
+encodes a surrogate (U+D800 to U+DFFF) in a non-raw string is a syntax error
+(`\ud800 is a surrogate code point, which a string can't hold`). Before, it
+became U+FFFD.
+
+Since openjd-expr 0.18.1 (openjd-rs#626), a subscript is checked by its
+receiver's type, resolved or not. Only `list`, `string` and `range_expr` can
+be indexed, and any other type raises `Cannot subscript type <type>`, as in
+`5[0]` or a subscript of an unresolved `path`. A slice of an unresolved
+`range_expr` is `unresolved[list[int] | range_expr]`.
+
+`path([])`, or `path(...)` of an empty comprehension, is
+`path('.')` in every path format (openjd-expr 0.18.0, openjd-rs#576; before,
+it raised `No matching signature for path(list[nulltype])`).
 
 
 | Exception | Base |

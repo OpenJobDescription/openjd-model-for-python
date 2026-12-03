@@ -14,11 +14,9 @@ runtime enum 1:1:
 * ``ChunkIntTaskParameter`` — ``range: list[int] | RangeExpr``,
   ``chunks: TaskChunksDefinition``
 
-``IntTaskParameter`` deliberately does NOT carry a ``chunks`` field
-even though the underlying Rust struct has
-``chunks: Option<ResolvedChunks>`` — no resolver path ever produces
-``Some(_)`` on the ``Int`` variant; chunks are exclusively a
-``ChunkInt`` concern.
+``IntTaskParameter`` has no ``chunks`` field. Since openjd-model 0.17.0
+(openjd-rs#612) the Rust ``Int`` variant has none either; chunks are
+exclusively a ``ChunkInt`` concern.
 
 See ``reports/model-bindings-quality-evaluation-report.md`` Rec #6.
 """

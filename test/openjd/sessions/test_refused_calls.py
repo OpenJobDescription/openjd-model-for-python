@@ -433,6 +433,77 @@ class TestCancelAction:
             assert session.state == SessionState.READY_ENDING
             session.clear_ending_only()
 
+    @pytest.mark.parametrize(
+        "cancelation, time_limit, at_least, under",
+        [
+            pytest.param(None, 5.0, 0.0, 1.5, id="no cancelation"),
+            pytest.param({"mode": "TERMINATE"}, 5.0, 0.0, 1.5, id="TERMINATE"),
+            pytest.param(
+                {"mode": "NOTIFY_THEN_TERMINATE", "notifyPeriodInSeconds": 30},
+                1.0,
+                0.8,
+                5.0,
+                id="period capped at time_limit",
+            ),
+            pytest.param(
+                {"mode": "NOTIFY_THEN_TERMINATE", "notifyPeriodInSeconds": 2},
+                None,
+                1.8,
+                6.0,
+                id="period, no time_limit",
+            ),
+            pytest.param(
+                {"mode": "NOTIFY_THEN_TERMINATE", "notifyPeriodInSeconds": 2},
+                10.0,
+                1.8,
+                6.0,
+                id="period under time_limit",
+            ),
+        ],
+    )
+    def test_cancel_grace_is_the_declared_period_capped_by_time_limit(
+        self,
+        session: Session,
+        tmp_path: Path,
+        cancelation: Optional[dict[str, Any]],
+        time_limit: Optional[float],
+        at_least: float,
+        under: float,
+    ) -> None:
+        """A same-user ``cancel_action`` uses the action's own cancel method:
+        an action with no ``cancelation``, or a TERMINATE one, is killed at
+        once whatever the ``time_limit``; a NOTIFY_THEN_TERMINATE one is killed
+        after its declared period, or after ``time_limit`` if that is shorter.
+        openjd-rs#563 and #575 document this rule; the same-user behavior
+        didn't change. The action ignores the notify signal, so only the kill
+        ends it. The upper bounds are loose so that a slow host passes, but
+        each is below the grace the case must not use."""
+        marker = tmp_path / "started"
+        ignore_notify = (
+            "import signal, time\n"
+            "for name in ('SIGTERM', 'SIGBREAK'):\n"
+            "    if hasattr(signal, name):\n"
+            "        signal.signal(getattr(signal, name), signal.SIG_IGN)\n"
+            f"open({str(marker)!r}, 'w').close()\n"
+            "time.sleep(60)"
+        )
+        action: dict[str, Any] = _python(ignore_notify)
+        if cancelation is not None:
+            action["cancelation"] = cancelation
+        script = deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
+        session.run_task(step_script=script)
+        deadline = time.monotonic() + 10
+        while not marker.exists() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert marker.exists()
+        began = time.monotonic()
+        session.cancel_action(time_limit=time_limit)
+        _settle(session)
+        took = time.monotonic() - began
+        status = session.action_status
+        assert status is not None and status.state == ActionState.CANCELED
+        assert at_least <= took < under, f"cancel took {took:.2f}s"
+
 
 class TestAcceptedCalls:
     """An accepted call returns once its action is running, with

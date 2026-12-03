@@ -1381,3 +1381,63 @@ class TestNumericStringCoercion:
         from openjd.expr import ExprType
 
         assert evaluate_expression(expr, target_type=ExprType(target)).item() == expected
+
+
+class TestControlCharactersAndSurrogateEscapes:
+    """openjd-expr 0.18.0 (openjd-rs#570). ``re_sub`` rejects a replacement
+    that contains a control character (Unicode Cc) other than tab, newline
+    and carriage return, and a ``\\u`` or ``\\U`` escape that names a
+    surrogate (U+D800 to U+DFFF) in a non-raw string is a syntax error.
+    Before, the replacement was inserted as written, and a surrogate escape
+    became U+FFFD. The sources are raw Python strings so that the expression
+    parser, not Python, decodes the escapes."""
+
+    @pytest.mark.parametrize(
+        "expr,code_point",
+        [
+            pytest.param(r"""re_sub('abc', 'b', '\x01')""", "U+0001", id="x01"),
+            # A non-raw '\1' is U+0001, not a group reference.
+            pytest.param(r"""re_sub('abc', '(b)', '\1')""", "U+0001", id="non-raw-backref"),
+            pytest.param(r"""re_sub('abc', 'b', '\x7f')""", "U+007F", id="delete"),
+        ],
+    )
+    def test_re_sub_rejects_control_characters(self, expr: str, code_point: str) -> None:
+        with pytest.raises(ExpressionError) as excinfo:
+            evaluate_expression(expr)
+        assert str(excinfo.value) == (
+            f"Control characters in replacement strings are not supported ({code_point})\n"
+            f"  {expr}\n"
+            f"  {'^' + '~' * (len(expr) - 1)}"
+        )
+
+    def test_re_sub_allows_tab_newline_and_carriage_return(self) -> None:
+        assert evaluate_expression(r"""re_sub('abc', 'b', '\t\n\r')""").item() == "a\t\n\rc"
+
+    def test_raw_backref_is_still_a_group_reference_error(self) -> None:
+        with pytest.raises(ExpressionError, match="Group references in replacement strings"):
+            evaluate_expression(r"""re_sub('abc', '(b)', r'\1')""")
+
+    @pytest.mark.parametrize(
+        "expr,escape,caret",
+        [
+            pytest.param(r"""'\ud800'""", r"\ud800", " ^~~~~~", id="u"),
+            pytest.param(r"""'\U0000dfff'""", r"\U0000dfff", " ^~~~~~~~~~", id="U"),
+            pytest.param(
+                r"""'abc'[0:len('\ud800')]""",
+                r"\ud800",
+                "             ^~~~~~",
+                id="in-slice-bound",
+            ),
+        ],
+    )
+    def test_surrogate_escape_is_a_syntax_error(self, expr: str, escape: str, caret: str) -> None:
+        with pytest.raises(ExpressionError) as excinfo:
+            evaluate_expression(expr)
+        assert str(excinfo.value) == (
+            f"Syntax error: {escape} is a surrogate code point, which a string can't hold\n"
+            f"  {expr}\n"
+            f"  {caret}"
+        )
+
+    def test_raw_surrogate_escape_is_six_characters(self) -> None:
+        assert evaluate_expression(r"""r'\ud800'""").item() == "\\ud800"

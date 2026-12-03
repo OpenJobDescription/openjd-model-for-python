@@ -287,6 +287,14 @@ def test_caller_limits_equality_negative():
     c = CallerLimits()
     assert a != b
     assert a != c
+    # repr writes Python, not Rust's ``Some(..)``.
+    assert repr(CallerLimits(max_step_count=5, accept_unreleased_env_params=True)) == (
+        "CallerLimits(max_step_count=5, max_env_count=None, max_task_count=None, "
+        "max_step_script_size=None, max_environment_size=None, max_template_size=None, "
+        "max_resolved_arg_len=None, max_resolved_data_len=None, "
+        "max_eval_memory_bytes=None, max_eval_operations=None, "
+        "max_step_environment_entries=None, accept_unreleased_env_params=True)"
+    )
     # The two fields openjd-model 0.18.0 added take part in equality too.
     assert CallerLimits(max_step_environment_entries=1) != c
     assert CallerLimits(accept_unreleased_env_params=True) != c

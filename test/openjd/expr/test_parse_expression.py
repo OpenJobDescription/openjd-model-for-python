@@ -219,6 +219,22 @@ class TestFormatString:
         assert FormatString("{{Param.A + Param.B}}").has_complex_expressions()
 
     @pytest.mark.parametrize(
+        "raw",
+        [
+            pytest.param("{{ (Param.X) }}", id="parenthesized"),
+            pytest.param("{{ Param.X # c }}", id="comment"),
+            pytest.param("{{ Param.\\\nX }}", id="line-continuation"),
+        ],
+    )
+    def test_has_complex_expressions_checks_how_the_name_is_written(self, raw: str):
+        """Since openjd-expr 0.18.0 (openjd-rs#633) only a bare dotted name is
+        simple. A name in parentheses, or one with a comment or a line
+        continuation in it, is complex. Before, each of these returned
+        ``False``."""
+        assert FormatString(raw).has_complex_expressions()
+        assert not FormatString("{{ Param.X }}").has_complex_expressions()
+
+    @pytest.mark.parametrize(
         "raw, count",
         [
             ("hello", 1),
