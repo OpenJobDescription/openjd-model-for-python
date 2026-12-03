@@ -362,3 +362,31 @@ def test_create_environment_refuses_a_value_that_does_not_convert() -> None:
             env_template, job_parameter_values={"N": {"type": "INT", "value": "abc"}}
         )
     assert str(excinfo.value).startswith("Failed to coerce parameter 'Param.N': ")
+
+
+def test_create_environment_refuses_a_declared_parameter_without_a_value() -> None:
+    """The table replaces the session's values, so a declared parameter left
+    out of ``job_parameter_values`` would be undefined in the Environment even
+    when the Session has it. ``create_environment`` refuses it instead, as
+    ``preprocess_job_parameters`` does, defaults included: that ``dict``
+    fills them in."""
+    env_template = decode_environment_template(
+        template={
+            "specificationVersion": "environment-2023-09",
+            "parameterDefinitions": [
+                {"name": "N", "type": "INT"},
+                {"name": "D", "type": "STRING", "default": "d"},
+                {"name": "A", "type": "PATH"},
+            ],
+            "environment": {"name": "E", "variables": {"V": "{{Param.N}}"}},
+        },
+    )
+    with pytest.raises(ValueError) as excinfo:
+        create_environment(
+            env_template,
+            job_parameter_values={
+                "N": {"type": "INT", "value": "1"},
+                "Other": {"type": "INT", "value": "1"},
+            },
+        )
+    assert str(excinfo.value) == "Values missing for required job parameters: A, D"

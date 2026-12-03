@@ -1022,8 +1022,8 @@ environment and a parameter definition since openjd-model 0.17.0
 (openjd-rs#633), with `Validation error: Description should have at
 least 1 character`. Before, it decoded.
 
-An Environment pickles, except one with `env_parameter_definitions`, which
-raises `TypeError` because `EnvironmentParameterDefinition` does not pickle.
+An Environment pickles with every field, `env_parameter_definitions`
+included.
 
 ### `EnvironmentScript` / `StepScript`
 
@@ -1233,8 +1233,10 @@ d.default                       # FormatString for a string containing "{{",
 
 `EnvironmentParameterDefinition(definition: dict)` decodes the template form of
 one definition, as decoding does, and raises `DecodeValidationError` for one
-that does not decode. An explicit `default: None` means no default. It does
-not pickle, as no `Job*ParameterDefinition` does.
+that does not decode. An explicit `default: None` means no default. It
+pickles, as every `Job*ParameterDefinition` does, through its template form:
+the `dict` it decodes from, with a number written as a string (a FLOAT
+`default` of `"1.50"`) kept as that string.
 
 `ModelExtension.ENV_PARAMS` names the extension. `ModelExtension.from_str` and
 `ModelProfile.from_strings` do not parse `"ENV_PARAMS"`, as openjd-model's
@@ -1986,6 +1988,8 @@ original.
 | ``TaskChunksDefinition`` | constructor arguments (three fields) |
 | ``SpecificationRevision`` | variant name (``v2023_09``) |
 | ``TemplateSpecificationVersion`` | variant name (``JOBTEMPLATE_v2023_09``, ``ENVIRONMENT_v2023_09``) |
+| ``Job*ParameterDefinition`` (all twelve) | template form, as JSON text, through ``_reconstruct_job_parameter_definition`` |
+| ``EnvironmentParameterDefinition`` | template form, as JSON text, through ``_reconstruct_environment_parameter_definition`` |
 | ``DecodeValidationError``, ``ModelValidationError``, ``UnsupportedSchema`` | standard exception pickle, under their canonical ``openjd.model._v1`` module path |
 
 ``SpecificationRevision`` and ``TemplateSpecificationVersion`` are Rust
@@ -2050,10 +2054,15 @@ as a Session does with the values of its job parameters, so `{"type": "INT", "va
 "05"}` is the int `5`. A value that does not convert raises `ValueError`
 (`Failed to coerce parameter 'Param.N': ...`). PATH and LIST[PATH] values are
 left out of the table's `Param.*`, as openjd-model does, and the Session maps
-them from its own job parameter values when the Environment is entered. The
-table replaces the session's values for the other parameters: a parameter
-left out of `job_parameter_values` is undefined in the Environment even when
-the Session has it.
+them from its own job parameter values when the Environment is entered. For
+every other parameter the table replaces the session's values, so each
+parameter the template declares needs a value, and `ValueError` names the
+missing ones (`Values missing for required job parameters: A, D`), as
+`preprocess_job_parameters` does. A parameter with a default is not filled
+in: pass the `dict` `preprocess_job_parameters` returns, which has the
+defaults. Give the Session the same values. With different ones, a PATH
+parameter's `Param.*` comes from the Session and its `RawParam.*` from the
+table.
 
 ### `_openjd_rs.deserialize_step`
 

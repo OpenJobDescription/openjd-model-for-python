@@ -485,10 +485,10 @@ class TestEnvironmentParameterDefinition:
         with pytest.raises(DecodeValidationError):
             EnvironmentParameterDefinition({"name": "P", "type": "NOPE"})
 
-    def test_it_does_not_pickle(self) -> None:
-        d = EnvironmentParameterDefinition({"name": "P", "type": "INT"})
-        with pytest.raises(TypeError):
-            pickle.dumps(d)
+    def test_it_pickles(self) -> None:
+        d = EnvironmentParameterDefinition({"name": "P", "type": "INT", "default": 2})
+        loaded = pickle.loads(pickle.dumps(d))
+        assert (loaded.name, loaded.type_name, loaded.default) == ("P", "INT", 2)
 
 
 class TestTemplateEnvironmentConstructor:
@@ -516,7 +516,7 @@ class TestTemplateEnvironmentConstructor:
         assert loaded.exclusive_group == "g"
         assert loaded.host_requirements is not None
 
-    def test_with_definitions_it_builds_but_does_not_pickle(self) -> None:
+    def test_with_definitions_it_builds_and_pickles(self) -> None:
         env = TemplateEnvironment(
             name="E",
             env_parameter_definitions=[
@@ -525,8 +525,8 @@ class TestTemplateEnvironmentConstructor:
         )
         defs = env.env_parameter_definitions
         assert defs is not None and defs[0].default == 1
-        with pytest.raises(TypeError, match="env_parameter_definitions"):
-            pickle.dumps(env)
+        loaded = pickle.loads(pickle.dumps(env)).env_parameter_definitions
+        assert loaded is not None and [(d.name, d.default) for d in loaded] == [("P", 1)]
 
     def test_an_empty_definitions_list_pickles_as_an_empty_list(self) -> None:
         env = pickle.loads(

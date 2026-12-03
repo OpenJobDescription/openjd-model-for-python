@@ -413,7 +413,11 @@ pub(crate) fn py_deserialize_step(step_dict: &Bound<'_, PyDict>) -> PyResult<PyS
 ///
 /// Values other than PATH and LIST[PATH] are converted to their declared
 /// type, as a `Session` converts job parameter values; one that does not
-/// convert raises `ValueError`.
+/// convert raises `ValueError`. Every parameter the template declares needs
+/// a value (the `preprocess_job_parameters` `dict` fills in defaults), or
+/// `ValueError` names the missing ones. Give the `Session` the same values:
+/// the Environment reads `Param.*` of a PATH parameter from the Session and
+/// `RawParam.*` from this table.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -428,6 +432,26 @@ pub(crate) fn py_create_environment(
         None => openjd_model::convert_environment(&env_template.inner.environment),
         Some(values) => {
             let mut values = crate::sessions::session::extract_job_parameter_values(values)?;
+            // The table replaces the session's values for every parameter
+            // other than PATH and LIST[PATH], so a declared parameter left out
+            // here would be undefined in the Environment even when the Session
+            // has a value for it. Refuse that, as `preprocess_job_parameters`
+            // refuses a missing value; its `dict` fills in defaults.
+            let mut missing: Vec<&str> = env_template
+                .inner
+                .parameter_definitions
+                .iter()
+                .flatten()
+                .map(|d| d.name())
+                .filter(|name| !values.contains_key(*name))
+                .collect();
+            if !missing.is_empty() {
+                missing.sort_unstable();
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "Values missing for required job parameters: {}",
+                    missing.join(", ")
+                )));
+            }
             // A Session converts each non-PATH value to its declared type when
             // it builds a table from job parameter values, but not the values
             // of a table an Environment brings with it. Convert them here, as

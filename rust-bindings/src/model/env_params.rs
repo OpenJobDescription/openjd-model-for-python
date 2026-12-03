@@ -418,8 +418,7 @@ impl PyExprField {
 /// raises `DecodeValidationError` for one that does not decode. It checks
 /// only the decode; template validation checks the rest.
 ///
-/// It does not pickle, since the `JobParameterDefinition` it holds does
-/// not.
+/// It pickles through its template form.
 #[cfg_attr(feature = "stub-gen", gen_stub_pyclass(module = "openjd._openjd_rs"))]
 #[pyclass(
     module = "openjd.model._v1.template",
@@ -491,6 +490,18 @@ impl PyEnvironmentParameterDefinition {
             .transpose()
     }
 
+    /// Pickle support, through the template form of the definition.
+    #[allow(clippy::type_complexity)]
+    fn __reduce__<'py>(&self, py: Python<'py>) -> PyResult<(Bound<'py, PyAny>, (String,))> {
+        let helper = py
+            .import("openjd._openjd_rs")?
+            .getattr("_reconstruct_environment_parameter_definition")?;
+        Ok((
+            helper,
+            (super::param_def_json::env_param_def_to_json(&self.inner).to_string(),),
+        ))
+    }
+
     fn __repr__(&self) -> String {
         format!(
             "EnvironmentParameterDefinition(name={:?}, type={:?})",
@@ -498,4 +509,22 @@ impl PyEnvironmentParameterDefinition {
             self.inner.type_name()
         )
     }
+}
+
+/// Pickle helper: decode an `EnvironmentParameterDefinition` from the
+/// template form `__reduce__` wrote.
+#[cfg_attr(
+    feature = "stub-gen",
+    gen_stub_pyfunction(module = "openjd._openjd_rs")
+)]
+#[pyfunction]
+pub(crate) fn _reconstruct_environment_parameter_definition(
+    json: &str,
+) -> PyResult<PyEnvironmentParameterDefinition> {
+    let inner: EnvironmentParameterDefinition = serde_json::from_str(json).map_err(|e| {
+        pyo3::exceptions::PyValueError::new_err(format!(
+            "Failed to unpickle an EnvironmentParameterDefinition: {e}"
+        ))
+    })?;
+    Ok(PyEnvironmentParameterDefinition { inner })
 }
