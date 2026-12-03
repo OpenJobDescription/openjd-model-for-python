@@ -18,6 +18,7 @@ else:
 
 from .._types import OpenJDModel, ResolutionScope, ModelParsingContextInterface
 from .._format_strings import FormatString, FormatStringError
+from .._format_strings._nodes import HOST_CONTEXT_FUNCTIONS
 
 __all__ = ["prevalidate_model_template_variable_references"]
 
@@ -499,10 +500,7 @@ def _validate_model_template_variable_references(
     return errors
 
 
-# EXPR function-library functions that require host context (path-mapping
-# rules / host OS), so they are only available at runtime — not at
-# submission/template-resolution (TEMPLATE) time.
-_HOST_CONTEXT_FUNCTIONS = {"apply_path_mapping"}
+_HOST_CONTEXT_FUNCTIONS = HOST_CONTEXT_FUNCTIONS
 
 # EXPR types of the runtime-injected built-in symbols, mirroring the typed
 # symtabs openjd-rs validates against (format_strings.rs
@@ -713,6 +711,24 @@ def _validate_let_bindings(
                     type="value_error", loc=binding_loc, ctx={"error": exc}, input=binding
                 )
             )
+        # A TEMPLATE-scope binding is evaluated at job creation, where no
+        # host context exists, as `_check_format_string` reports for a field.
+        if current_scope == ResolutionScope.TEMPLATE:
+            host_fns = node.called_functions & HOST_CONTEXT_FUNCTIONS
+            if host_fns:
+                errors.append(
+                    InitErrorDetails(
+                        type="value_error",
+                        loc=binding_loc,
+                        ctx={
+                            "error": ValueError(
+                                f"The function {sorted(host_fns)[0]!r} is only available "
+                                "at runtime (host context), not at submission time."
+                            )
+                        },
+                        input=binding,
+                    )
+                )
         accumulated.add(name)
     return errors
 

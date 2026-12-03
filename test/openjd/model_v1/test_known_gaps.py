@@ -137,3 +137,38 @@ def test_v0_range_string_renders_in_canonical_form(text: str, expected: str) -> 
     from openjd.model._range_expr import IntRangeExpr
 
     assert str(IntRangeExpr.from_str(text)) == expected
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "openjd-model 0.18.0 does not check the text of a whole-field STRING or "
+        "PATH range expression at decode; create_job reports the undefined "
+        "variable instead. v0 refuses it at decode."
+    ),
+)
+def test_a_whole_field_string_range_expression_is_checked_at_decode() -> None:
+    from openjd.model._v1 import decode_job_template
+
+    template = {
+        "specificationVersion": "jobtemplate-2023-09",
+        "extensions": ["EXPR"],
+        "name": "J",
+        "steps": [
+            {
+                "name": "S",
+                "parameterSpace": {
+                    "taskParameterDefinitions": [
+                        {"name": "T", "type": "STRING", "range": "{{ [y] }}"}
+                    ]
+                },
+                "script": {"actions": {"onRun": {"command": "echo"}}},
+            }
+        ],
+    }
+    try:
+        decode_job_template(template=template, supported_extensions=["EXPR"])
+    except ValueError:
+        return
+    raise AssertionError("decoded a range that reads an undefined variable")

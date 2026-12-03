@@ -359,9 +359,12 @@ class TestRegexCacheMemory:
         assert result.peak_memory >= self.MIB
 
     def test_a_pattern_that_does_not_fit_is_not_cached(self) -> None:
-        result = parse_expression("re_search('abc', 'b') != null").evaluate_with_metrics(
-            memory_limit=500_000
-        )
+        """The same expression peaks at 1 MiB or more with no limit, so the low
+        peak under a 500 kB limit means the pattern was compiled for the call
+        and not cached, not that regexes are never charged."""
+        expr = parse_expression("re_search('abc', 'b') != null")
+        assert expr.evaluate_with_metrics().peak_memory >= 1 << 20
+        result = expr.evaluate_with_metrics(memory_limit=500_000)
         assert result.value.item() is True
         assert result.peak_memory < 1000
 

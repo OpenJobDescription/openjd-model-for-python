@@ -2169,6 +2169,17 @@ class TestOneEnvironmentWithWrapHooksPerSession:
             "A Session may have at most one Environment defining wrap hooks (RFC 0008)."
         )
 
+    def test_with_no_steps_only_the_missing_steps_error_is_reported(self) -> None:
+        """The rule is checked per Step, so a template with no Steps gets only the
+        no-step error. Before, it also got the wrap-hooks error at
+        ``jobEnvironments``."""
+        message = self._decode_error(
+            _one_step_template(jobEnvironments=[self._wrap("Outer"), self._wrap("Inner")], steps=[])
+        )
+        assert message == (
+            "1 validation error for JobTemplate\nJobTemplate: must have at least one step."
+        )
+
     def test_a_job_environment_and_a_step_environment(self) -> None:
         message = self._decode_error(
             _one_step_template(

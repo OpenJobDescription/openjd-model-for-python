@@ -177,7 +177,10 @@ field with `complex expressions require the EXPR extension.`, and a
 range written as one expression raises `A range expression (format string)
 requires the EXPR extension.` Before, only `variables`, `command`,
 `args` and environment `data` were checked. v0 refuses the same
-templates with a parse error.
+templates with a parse error, except that when the caller's
+`supported_extensions` lists EXPR but the template does not, v0 accepts
+the constants `{{ True }}`, `{{ False }}` and `{{ None }}`, and v1 refuses
+them.
 
 An action `command` has no length limit of its own since openjd-model
 0.17.0 (openjd-rs#561), as in v0. Before, a command over 1024 characters
@@ -189,7 +192,10 @@ unresolved (openjd-expr 0.18.0, openjd-rs#611), so
 `{{ int(path('C:\\a\\5').name) }}` decodes there. A TEMPLATE-scope field
 (job `name`, a `timeout`, a range element, a step `let`) is checked
 without a host context, so `{{ int(path('a/b').name) }}` there still
-fails to decode with `Cannot convert 'b' to int`. A subscript is checked
+fails to decode with `Cannot convert 'b' to int`. A host-context function
+such as `apply_path_mapping` in a TEMPLATE-scope field or step `let` fails
+to decode in both. v0 finds the call by name, so it also refuses one in a
+branch that a literal condition rules out, which v1 decodes. A subscript is checked
 against its receiver's type (openjd-expr 0.18.1, openjd-rs#626):
 `Param.P[0]` on a PATH parameter fails with `Cannot subscript type path`,
 and on INT, FLOAT and BOOL the message is `Cannot subscript type int`
@@ -338,6 +344,10 @@ values), not bytes, as v0 does (openjd-model 0.17.0, openjd-rs#615).
 `-9223372036854775808` is a valid integer in a RANGE_EXPR value or
 default, in an INT task parameter range and in a `range_expr()` argument
 (openjd-model 0.17.0, openjd-rs#633), as in v0.
+
+The order of the returned `dict` is unspecified: openjd-model returns a
+hash map, and the binding keeps its order. v0 returns the merge order.
+`create_job` lists `Job.parameters` in a fixed order (see `Job`).
 
 A FLOAT given as a number, as a default, a `LIST[FLOAT]` item or a
 value, is written the way Python's `repr(float)` writes it, with zero
@@ -1123,8 +1133,21 @@ enable_if=None, parameters=None)` builds one. Every key is optional, as in
 decoding, so an entry with more than one form or none builds, and template
 validation reports it at its path; `step_name()` and `environment_name()`
 return `None` for it. `depends_on` was a `str` and a required keyword before
-openjd-model 0.18.0 (openjd-rs#641); a template without ENV_PARAMS still
-decodes only `dependsOn` entries, so its `depends_on` is never `None`.
+openjd-model 0.18.0 (openjd-rs#641). A template without ENV_PARAMS still
+validates only `dependsOn` entries, so a decoded one never has
+`depends_on` of `None`.
+
+In a template without ENV_PARAMS, an ENV_PARAMS key on a dependency or an
+Environment used to fail at decode with `DecodeValidationError`, as an
+unknown field (and `dependencies: [{}]` as a missing `dependsOn`). Since
+openjd-model 0.18.0 the entry decodes, and template validation raises
+`ModelValidationError` at the key, which `except DecodeValidationError`
+does not catch: `steps[1] -> dependencies[0]: the 'step' form of a
+dependency requires the ENV_PARAMS extension.`, `jobEnvironments[0] ->
+activation: activation on an Environment requires the ENV_PARAMS
+extension.`, and `steps[1] -> dependencies[0]: must have 'dependsOn'.` An
+unknown key is still a `DecodeValidationError`, and its message lists the
+ENV_PARAMS keys among the expected ones.
 
 A `parameters` value is an `openjd.expr.FormatString` when it is a string
 containing `{{`, and otherwise the literal as written (`str`, `int`, `float`,

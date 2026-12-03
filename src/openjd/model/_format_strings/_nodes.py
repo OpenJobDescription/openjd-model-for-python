@@ -10,6 +10,12 @@ from .._symbol_table import SymbolTable
 from ._edit_distance import closest
 
 
+# EXPR function-library functions that require a host context (path-mapping
+# rules, host OS), so they are only available at runtime, not at
+# submission/template-resolution (TEMPLATE) time (RFC 0005).
+HOST_CONTEXT_FUNCTIONS = frozenset({"apply_path_mapping"})
+
+
 class Node(ABC):
     """
     Base expression tree node class.
@@ -180,8 +186,6 @@ class ExprNode(Node):
         # misses their errors here. Check again without a host context, as
         # openjd-model does for a TEMPLATE-scope field. An expression that
         # calls a host-context function is reported for that by the caller.
-        from ._expr_support import HOST_CONTEXT_FUNCTIONS
-
         no_host = template_scope and not (self.called_functions & HOST_CONTEXT_FUNCTIONS)
         if no_host and not accessed:
             from ._expr_support import static_validate_symbol_free

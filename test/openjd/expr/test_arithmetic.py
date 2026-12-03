@@ -238,20 +238,23 @@ class TestRoundToEven:
             ("round(0.875, 2)", 0.88),  # 0.875 is exact, rounds to even (0.88)
             ("round(0.25, 1)", 0.2),  # 0.25 is exact, rounds to even (0.2)
             ("round(0.75, 1)", 0.8),  # 0.75 is exact, rounds to even (0.8)
-            ("round(2.5, 0)", 2.0),  # rounds to even; an int since openjd-rs#567
-            ("round(3.5, 0)", 4.0),  # rounds to even; an int since openjd-rs#567
+            ("round(2.5, 0)", 2),  # rounds to even; an int since openjd-rs#567
+            ("round(3.5, 0)", 4),  # rounds to even; an int since openjd-rs#567
             # Negative values
             ("round(-0.125, 2)", -0.12),  # -0.125 rounds to even (-0.12)
             ("round(-0.375, 2)", -0.38),  # -0.375 rounds to even (-0.38)
             ("round(-0.25, 1)", -0.2),  # -0.25 rounds to even (-0.2)
             ("round(-0.75, 1)", -0.8),  # -0.75 rounds to even (-0.8)
-            ("round(-2.5, 0)", -2.0),  # rounds to even; an int since openjd-rs#567
-            ("round(-3.5, 0)", -4.0),  # rounds to even; an int since openjd-rs#567
+            ("round(-2.5, 0)", -2),  # rounds to even; an int since openjd-rs#567
+            ("round(-3.5, 0)", -4),  # rounds to even; an int since openjd-rs#567
         ],
     )
     def test_round_ndigits_half_to_even(self, expr: str, expected: float) -> None:
         result = evaluate_expression(expr)
         assert result.item() == pytest.approx(expected)
+        # pytest.approx cannot tell an int from a float; the type is the point
+        # of the ndigits=0 rows (openjd-rs#567).
+        assert type(result.item()) is type(expected)
 
     @pytest.mark.parametrize(
         "expr,expected",
