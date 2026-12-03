@@ -85,7 +85,10 @@ python -m pip wheel --no-deps --quiet -w "$wheel_dir" . >/dev/null
 echo "Creating ephemeral venv..."
 python -m venv "$venv_dir"
 "$venv_dir/bin/pip" install --quiet --upgrade pip >/dev/null
-"$venv_dir/bin/pip" install --quiet "$wheel_dir"/openjd_model-*.whl pip-licenses >/dev/null
+# pip-licenses is pinned: 6.0.0 writes "UNKNOWN" for every license text,
+# which would empty the Python section. Raise the pin only after checking
+# that a newer release still fills in LicenseText.
+"$venv_dir/bin/pip" install --quiet "$wheel_dir"/openjd_model-*.whl "pip-licenses==5.5.5" >/dev/null
 
 # Render Python deps in the same format cargo-about's about.hbs emits:
 #
