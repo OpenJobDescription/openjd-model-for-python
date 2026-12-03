@@ -19,7 +19,7 @@
 //! in the bindings.
 
 use pyo3::prelude::*;
-use pyo3::types::{PyDict, PyList};
+use pyo3::types::PyDict;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::*;
 
@@ -30,6 +30,13 @@ use openjd_model::template::{
 };
 use openjd_model::types::{EndOfLine, FileType};
 
+use openjd_model::template::Description;
+
+use super::env_params::{
+    env_param_value_map_from_py, env_param_value_map_to_py, PyEnvironmentActivation,
+    PyEnvironmentParameterDefinition, PyExprField,
+};
+use super::errors::model_err_to_py;
 use crate::expr::PyFormatString;
 
 // ── Action ──
@@ -869,16 +876,40 @@ pub(crate) struct PyEnvironment {
 #[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyEnvironment {
+    /// Build a template Environment. `description` is checked as decoding
+    /// checks a `<Description>` (Template Schemas §7.2: 1 to 2048
+    /// characters, no control character other than newline, carriage
+    /// return and tab) and raises `DecodeValidationError` otherwise.
+    ///
+    /// `env_parameter_definitions`, `activation`, `host_requirements`,
+    /// `enable_if` and `exclusive_group` are the `ENV_PARAMS` fields; see
+    /// their getters. Nothing here validates them: template validation
+    /// does, when the Environment is part of a decoded template.
     #[new]
-    #[pyo3(signature = (*, name, description=None, script=None, variables=None))]
+    #[pyo3(signature = (
+        *,
+        name,
+        description=None,
+        script=None,
+        variables=None,
+        env_parameter_definitions=None,
+        activation=None,
+        host_requirements=None,
+        enable_if=None,
+        exclusive_group=None,
+    ))]
+    #[allow(clippy::too_many_arguments)]
     fn new(
-        py: Python<'_>,
         name: String,
         description: Option<String>,
         script: Option<PyEnvironmentScript>,
         variables: Option<&Bound<'_, PyDict>>,
+        env_parameter_definitions: Option<Vec<PyEnvironmentParameterDefinition>>,
+        activation: Option<PyEnvironmentActivation>,
+        host_requirements: Option<PyHostRequirements>,
+        enable_if: Option<PyExprField>,
+        exclusive_group: Option<String>,
     ) -> PyResult<Self> {
-        let _ = py;
         let mut vars: Option<std::collections::HashMap<String, openjd_expr::FormatString>> = None;
         if let Some(d) = variables {
             let mut map = std::collections::HashMap::new();
@@ -889,10 +920,20 @@ impl PyEnvironment {
             }
             vars = Some(map);
         }
+        let description = description
+            .map(|d| Description::new(&d))
+            .transpose()
+            .map_err(model_err_to_py)?;
         Ok(PyEnvironment {
             inner: Environment {
                 name,
-                description: description.map(openjd_model::template::Description),
+                description,
+                env_parameter_definitions: env_parameter_definitions
+                    .map(|v| v.into_iter().map(|d| d.inner).collect()),
+                activation: activation.map(Into::into),
+                host_requirements: host_requirements.map(|h| h.inner),
+                enable_if: enable_if.map(|e| e.inner),
+                exclusive_group,
                 script: script.map(|s| s.inner),
                 variables: vars,
             },
@@ -931,16 +972,106 @@ impl PyEnvironment {
         }
     }
 
+    /// `ENV_PARAMS` `envParameterDefinitions`: the parameters a Step may
+    /// supply through an `environment:` entry of its `dependencies`, or
+    /// `None` when absent. An empty list stays an empty list.
+    #[getter]
+    fn env_parameter_definitions(&self) -> Option<Vec<PyEnvironmentParameterDefinition>> {
+        self.inner.env_parameter_definitions.as_ref().map(|v| {
+            v.iter()
+                .map(|d| PyEnvironmentParameterDefinition { inner: d.clone() })
+                .collect()
+        })
+    }
+
+    /// camelCase alias for `env_parameter_definitions`.
+    #[getter]
+    #[pyo3(name = "envParameterDefinitions")]
+    fn env_parameter_definitions_camel(&self) -> Option<Vec<PyEnvironmentParameterDefinition>> {
+        self.env_parameter_definitions()
+    }
+
+    /// `ENV_PARAMS` `activation` as written, or `None` when absent. See
+    /// `effective_activation` for the value with its default applied.
+    #[getter]
+    fn activation(&self) -> Option<PyEnvironmentActivation> {
+        self.inner.activation.map(Into::into)
+    }
+
+    /// `activation` with its default applied: `BY_DEFAULT` when absent,
+    /// as it applies in a document that lists `ENV_PARAMS`.
+    #[getter]
+    fn effective_activation(&self) -> PyEnvironmentActivation {
+        self.inner.activation().into()
+    }
+
+    /// `ENV_PARAMS` `hostRequirements`: requirements on the Worker Host
+    /// that every Session entering this Environment must satisfy, or
+    /// `None` when absent.
+    #[getter]
+    fn host_requirements(&self) -> Option<PyHostRequirements> {
+        self.inner
+            .host_requirements
+            .as_ref()
+            .map(|h| PyHostRequirements { inner: h.clone() })
+    }
+
+    /// camelCase alias for `host_requirements`.
+    #[getter]
+    #[pyo3(name = "hostRequirements")]
+    fn host_requirements_camel(&self) -> Option<PyHostRequirements> {
+        self.host_requirements()
+    }
+
+    /// `ENV_PARAMS` `enableIf` as written, or `None` when absent. A
+    /// present `null` is `ExprField(None)`.
+    #[getter]
+    fn enable_if(&self) -> Option<PyExprField> {
+        self.inner
+            .enable_if
+            .as_ref()
+            .map(|e| PyExprField { inner: e.clone() })
+    }
+
+    /// camelCase alias for `enable_if`.
+    #[getter]
+    #[pyo3(name = "enableIf")]
+    fn enable_if_camel(&self) -> Option<PyExprField> {
+        self.enable_if()
+    }
+
+    /// `ENV_PARAMS` `exclusiveGroup`, or `None` when absent.
+    #[getter]
+    fn exclusive_group(&self) -> Option<&str> {
+        self.inner.exclusive_group.as_deref()
+    }
+
+    /// camelCase alias for `exclusive_group`.
+    #[getter]
+    #[pyo3(name = "exclusiveGroup")]
+    fn exclusive_group_camel(&self) -> Option<&str> {
+        self.exclusive_group()
+    }
+
     fn __repr__(&self) -> String {
         format!("Environment(name={:?})", self.inner.name)
     }
 
+    /// Pickle support. An Environment with `env_parameter_definitions`
+    /// raises `TypeError`, since an `EnvironmentParameterDefinition` does
+    /// not pickle; every other field round-trips.
     #[allow(clippy::type_complexity)]
     fn __reduce__<'py>(
         slf: PyRef<'py, Self>,
         py: Python<'py>,
     ) -> PyResult<(Bound<'py, PyAny>, Py<pyo3::types::PyTuple>)> {
         use pyo3::types::PyTuple;
+        if slf.inner.env_parameter_definitions.is_some() {
+            return Err(pyo3::exceptions::PyTypeError::new_err(
+                "cannot pickle a TemplateEnvironment with env_parameter_definitions: \
+                 EnvironmentParameterDefinition does not pickle",
+            ));
+        }
         let helper = py
             .import("openjd._openjd_rs")?
             .getattr("_reconstruct_kwargs")?;
@@ -954,6 +1085,18 @@ impl PyEnvironment {
         }
         if let Some(v) = slf.variables(py)? {
             kwargs.set_item("variables", v)?;
+        }
+        if let Some(a) = slf.activation() {
+            kwargs.set_item("activation", a)?;
+        }
+        if let Some(h) = slf.host_requirements() {
+            kwargs.set_item("host_requirements", h)?;
+        }
+        if let Some(e) = slf.enable_if() {
+            kwargs.set_item("enable_if", e)?;
+        }
+        if let Some(g) = slf.exclusive_group() {
+            kwargs.set_item("exclusive_group", g)?;
         }
         let cls = py.get_type::<PyEnvironment>();
         let args = PyTuple::new(py, [cls.into_any(), kwargs.into_any()])?;
@@ -1229,27 +1372,144 @@ pub(crate) struct PyStepDependency {
 #[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl PyStepDependency {
+    /// Build one entry of a Step's `dependencies`. The entry is
+    /// `dependsOn: <StepName>` or, with `ENV_PARAMS`, its synonym
+    /// `step: <StepName>`, or `environment: <EnvironmentName>` with
+    /// optional `required`, `enable_if` and `parameters`. Every key is
+    /// optional, as in decoding, so an entry with more than one form or
+    /// none builds here and template validation reports it.
     #[new]
-    #[pyo3(signature = (*, depends_on))]
-    fn new(depends_on: String) -> Self {
-        PyStepDependency {
-            inner: StepDependency { depends_on },
-        }
+    #[pyo3(signature = (
+        *,
+        depends_on=None,
+        step=None,
+        environment=None,
+        required=None,
+        enable_if=None,
+        parameters=None,
+    ))]
+    fn new(
+        depends_on: Option<String>,
+        step: Option<String>,
+        environment: Option<String>,
+        required: Option<bool>,
+        enable_if: Option<PyExprField>,
+        parameters: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<Self> {
+        Ok(PyStepDependency {
+            inner: StepDependency {
+                depends_on,
+                step,
+                environment,
+                required,
+                enable_if: enable_if.map(|e| e.inner),
+                parameters: parameters.map(env_param_value_map_from_py).transpose()?,
+            },
+        })
     }
 
+    /// The `dependsOn` key as written, or `None` when absent. Use
+    /// `step_name()` for the Step a well-formed entry names, which also
+    /// reads the `step` synonym.
     #[getter]
-    fn depends_on(&self) -> &str {
-        &self.inner.depends_on
+    fn depends_on(&self) -> Option<&str> {
+        self.inner.depends_on.as_deref()
     }
 
     #[getter]
     #[pyo3(name = "dependsOn")]
-    fn depends_on_camel(&self) -> &str {
+    fn depends_on_camel(&self) -> Option<&str> {
         self.depends_on()
     }
 
+    /// `ENV_PARAMS`: the `step` key as written, or `None` when absent.
+    #[getter]
+    fn step(&self) -> Option<&str> {
+        self.inner.step.as_deref()
+    }
+
+    /// `ENV_PARAMS`: the `environment` key as written, or `None` when
+    /// absent.
+    #[getter]
+    fn environment(&self) -> Option<&str> {
+        self.inner.environment.as_deref()
+    }
+
+    /// `ENV_PARAMS`: `required` as written, or `None` when absent. See
+    /// `is_required()` for the value with its default applied.
+    #[getter]
+    fn required(&self) -> Option<bool> {
+        self.inner.required
+    }
+
+    /// `ENV_PARAMS`: `enableIf` as written, or `None` when absent. A
+    /// present `null` is `ExprField(None)`.
+    #[getter]
+    fn enable_if(&self) -> Option<PyExprField> {
+        self.inner
+            .enable_if
+            .as_ref()
+            .map(|e| PyExprField { inner: e.clone() })
+    }
+
+    #[getter]
+    #[pyo3(name = "enableIf")]
+    fn enable_if_camel(&self) -> Option<PyExprField> {
+        self.enable_if()
+    }
+
+    /// `ENV_PARAMS`: the `parameters` map as a new `dict`, or `None` when
+    /// absent. Each value is a `FormatString` (a string containing `{{`)
+    /// or the literal as written. Keys are in byte-wise order, since the
+    /// crate keeps the map sorted.
+    #[getter]
+    fn parameters<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyDict>>> {
+        self.inner
+            .parameters
+            .as_ref()
+            .map(|m| env_param_value_map_to_py(py, m))
+            .transpose()
+    }
+
+    /// The Step a well-formed `dependsOn` or `step` entry names: exactly
+    /// one of `depends_on`, `step` and `environment` is set. `None`
+    /// otherwise.
+    fn step_name(&self) -> Option<&str> {
+        self.inner.step()
+    }
+
+    /// The Environment a well-formed `environment` entry names. `None`
+    /// otherwise.
+    fn environment_name(&self) -> Option<&str> {
+        self.inner.environment()
+    }
+
+    /// `required` with its default applied: `True` when absent.
+    fn is_required(&self) -> bool {
+        self.inner.is_required()
+    }
+
     fn __repr__(&self) -> String {
-        format!("StepDependency(dependsOn={:?})", self.inner.depends_on)
+        let mut parts = Vec::new();
+        if let Some(v) = &self.inner.depends_on {
+            parts.push(format!("dependsOn={v:?}"));
+        }
+        if let Some(v) = &self.inner.step {
+            parts.push(format!("step={v:?}"));
+        }
+        if let Some(v) = &self.inner.environment {
+            parts.push(format!("environment={v:?}"));
+        }
+        if let Some(v) = self.inner.required {
+            parts.push(format!("required={}", if v { "True" } else { "False" }));
+        }
+        if self.inner.enable_if.is_some() {
+            parts.push("enableIf=...".to_string());
+        }
+        if self.inner.parameters.is_some() {
+            parts.push("parameters=...".to_string());
+        }
+        format!("StepDependency({})", parts.join(", "))
     }
 
     #[allow(clippy::type_complexity)]
@@ -1262,7 +1522,24 @@ impl PyStepDependency {
             .import("openjd._openjd_rs")?
             .getattr("_reconstruct_kwargs")?;
         let kwargs = PyDict::new(py);
-        kwargs.set_item("depends_on", slf.depends_on())?;
+        if let Some(v) = slf.depends_on() {
+            kwargs.set_item("depends_on", v)?;
+        }
+        if let Some(v) = slf.step() {
+            kwargs.set_item("step", v)?;
+        }
+        if let Some(v) = slf.environment() {
+            kwargs.set_item("environment", v)?;
+        }
+        if let Some(v) = slf.required() {
+            kwargs.set_item("required", v)?;
+        }
+        if let Some(v) = slf.enable_if() {
+            kwargs.set_item("enable_if", v)?;
+        }
+        if let Some(v) = slf.parameters(py)? {
+            kwargs.set_item("parameters", v)?;
+        }
         let cls = py.get_type::<PyStepDependency>();
         let args = PyTuple::new(py, [cls.into_any(), kwargs.into_any()])?;
         Ok((helper, args.into()))
@@ -1537,43 +1814,4 @@ impl PyStepTemplate {
     fn __repr__(&self) -> String {
         format!("StepTemplate(name={:?})", self.inner.name)
     }
-}
-
-/// Convert a `serde_json::Value` to a Python object. (Reserved for
-/// future use when a typed `StepParameterSpaceDefinition` pyclass is
-/// added; currently unused.)
-#[allow(dead_code)]
-fn json_to_py<'py>(py: Python<'py>, value: &serde_json::Value) -> PyResult<Bound<'py, PyAny>> {
-    use pyo3::IntoPyObject;
-    use serde_json::Value;
-    Ok(match value {
-        Value::Null => py.None().bind(py).clone(),
-        Value::Bool(b) => b.into_pyobject(py)?.to_owned().into_any(),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.into_pyobject(py)?.into_any()
-            } else if let Some(u) = n.as_u64() {
-                u.into_pyobject(py)?.into_any()
-            } else if let Some(f) = n.as_f64() {
-                f.into_pyobject(py)?.into_any()
-            } else {
-                py.None().bind(py).clone()
-            }
-        }
-        Value::String(s) => s.into_pyobject(py)?.into_any(),
-        Value::Array(arr) => {
-            let py_list = PyList::empty(py);
-            for v in arr {
-                py_list.append(json_to_py(py, v)?)?;
-            }
-            py_list.into_any()
-        }
-        Value::Object(obj) => {
-            let d = PyDict::new(py);
-            for (k, v) in obj {
-                d.set_item(k, json_to_py(py, v)?)?;
-            }
-            d.into_any()
-        }
-    })
 }

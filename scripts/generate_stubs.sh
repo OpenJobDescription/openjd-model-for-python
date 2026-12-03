@@ -143,6 +143,7 @@ class UnsupportedSchema(builtins.ValueError): ...
 # level for callers that want to inspect or override the limits.
 DEFAULT_MEMORY_LIMIT: builtins.int
 DEFAULT_OPERATION_LIMIT: builtins.int
+MAX_TYPE_DEPTH: builtins.int
 PYI
 
 # Run black on the final .pyi so the file matches the project's

@@ -53,6 +53,10 @@ import pytest
         "openjd._openjd_rs.ModelExtension.FEATURE_BUNDLE_1",
         "openjd._openjd_rs.ModelExtension.EXPR",
         "openjd._openjd_rs.ModelExtension.WRAP_ACTIONS",
+        "openjd._openjd_rs.ModelExtension.ENV_PARAMS",
+        "openjd._openjd_rs.EnvironmentActivation.ALWAYS",
+        "openjd._openjd_rs.EnvironmentActivation.BY_DEFAULT",
+        "openjd._openjd_rs.EnvironmentActivation.ON_REQUEST",
         "openjd._openjd_rs.TemplateSpecificationVersion.JOBTEMPLATE_v2023_09",
         "openjd._openjd_rs.TemplateSpecificationVersion.ENVIRONMENT_v2023_09",
     ],
@@ -133,6 +137,8 @@ def test_caller_limits_round_trip_default():
     assert loaded.max_template_size is None
     assert loaded.max_resolved_arg_len is None
     assert loaded.max_eval_operations is None
+    assert loaded.max_step_environment_entries is None
+    assert loaded.accept_unreleased_env_params is False
 
 
 def test_caller_limits_round_trip_populated():
@@ -149,8 +155,13 @@ def test_caller_limits_round_trip_populated():
         max_resolved_data_len=65536,
         max_eval_memory_bytes=1_048_576,
         max_eval_operations=100_000,
+        max_step_environment_entries=50,
+        accept_unreleased_env_params=True,
     )
     loaded = pickle.loads(pickle.dumps(limits))
+    assert loaded.max_step_environment_entries == 50
+    assert loaded.accept_unreleased_env_params is True
+    assert loaded == limits
     assert loaded.max_step_count == 10
     assert loaded.max_env_count == 5
     assert loaded.max_task_count == 1_000_000
@@ -276,6 +287,9 @@ def test_caller_limits_equality_negative():
     c = CallerLimits()
     assert a != b
     assert a != c
+    # The two fields openjd-model 0.18.0 added take part in equality too.
+    assert CallerLimits(max_step_environment_entries=1) != c
+    assert CallerLimits(accept_unreleased_env_params=True) != c
 
 
 def test_validation_context_equality_after_pickle():

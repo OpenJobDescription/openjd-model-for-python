@@ -97,12 +97,35 @@ class TestStringOperationCounting:
         assert result.operation_count == 7
 
     def test_regex_search(self) -> None:
-        """re_search() counts string ops on the input string and pattern."""
+        """re_search() counts string ops on the input string and pattern, and
+        compiling the pattern charges one op per pattern byte (openjd-rs#368)."""
         result = parse_expression("re_search('a' * 500, r'b')").evaluate_with_metrics()
         # __mul__: 1 + ceil(500/256)=2 = 3
         # re_search: 1 + ceil((500+1)/256)=2 = 3
-        # total = 6
-        assert result.operation_count == 6
+        # compiling 'b': len('b') = 1
+        # total = 7
+        assert result.operation_count == 7
+
+    def test_regex_compile_charges_pattern_length(self) -> None:
+        """A cache miss charges ``len(pattern)`` ops (openjd-rs#368): one more
+        pattern byte is one more op, beyond the string ops on the pattern."""
+        one = parse_expression("re_search('a', r'b')").evaluate_with_metrics()
+        two = parse_expression("re_search('a', r'bc')").evaluate_with_metrics()
+        assert two.operation_count == one.operation_count + 1
+
+    def test_regex_cache_hit_does_not_charge_compile(self) -> None:
+        """The second use of a pattern in one evaluation is a cache hit and
+        charges no compile ops (openjd-rs#368); a different pattern of the
+        same length is a miss and pays them again."""
+        pattern = "b" * 300
+        other = "b" * 299 + "c"
+        hit = parse_expression(
+            f"re_search('a', '{pattern}') == null and re_search('a', '{pattern}') == null"
+        ).evaluate_with_metrics()
+        miss = parse_expression(
+            f"re_search('a', '{pattern}') == null and re_search('a', '{other}') == null"
+        ).evaluate_with_metrics()
+        assert miss.operation_count - hit.operation_count == len(other)
 
     def test_repr_sh_string(self) -> None:
         """repr_sh() on a string counts string ops."""

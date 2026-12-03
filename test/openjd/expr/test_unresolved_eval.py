@@ -549,12 +549,14 @@ class TestUnknownSubscript:
         assert result.type == ExprType("unresolved[list[int]]")
 
     def test_unknown_string_index_error(self) -> None:
-        """unresolved[string] as index is a type error."""
+        """unresolved[string] as index is a type error. Since openjd-expr
+        0.18.1 (openjd-rs#626) the receiver is checked by its type before the
+        index, and the message names both types."""
         values = SymbolTable({"I": ExprValue.unresolved("string")})
         with pytest.raises(ExpressionError) as exc_info:
             evaluate_expression("[1, 2][I]", values=values)
         expected = [
-            "Index must be an integer\n",
+            "Cannot subscript type list[int] with index of type string\n",
             "  [1, 2][I]\n",
             "  ~~~~~~^~~",
         ]

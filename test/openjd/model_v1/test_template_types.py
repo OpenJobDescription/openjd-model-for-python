@@ -19,6 +19,7 @@ import pytest
 
 from openjd.expr import ExpressionError, FormatString
 from openjd.model._v1 import decode_environment_template, decode_job_template
+from openjd.model._v1.errors import DecodeValidationError
 from openjd.model._v1.template import (
     Action,
     AmountRequirement,
@@ -149,6 +150,53 @@ class TestEnvironmentTemplateAccessors:
         e = et.environment
         assert isinstance(e, Environment)
         assert e.name == "EnvX"
+
+    def test_profile(self):
+        """``EnvironmentTemplate.profile`` gives the revision and the listed
+        extensions, as ``JobTemplate.profile`` does (openjd-model 0.18.0)."""
+        from openjd.model._v1.types import ModelExtension, SpecificationRevision
+
+        et = decode_environment_template(
+            template={
+                "specificationVersion": "environment-2023-09",
+                "extensions": ["EXPR"],
+                "environment": {"name": "EnvX", "variables": {"K": "v"}},
+            },
+            supported_extensions=["EXPR"],
+        )
+        assert et.profile.revision == SpecificationRevision.v2023_09
+        assert et.profile.extensions == [ModelExtension.EXPR]
+        no_exts = decode_environment_template(
+            template={
+                "specificationVersion": "environment-2023-09",
+                "environment": {"name": "EnvX", "variables": {"K": "v"}},
+            }
+        )
+        assert no_exts.profile.extensions == []
+
+    @pytest.mark.parametrize(
+        "description, message",
+        [
+            ("a\x01b", "Description contains control characters"),
+            ("x" * 2049, "2048"),
+        ],
+    )
+    def test_decoding_checks_the_description(self, description, message):
+        """Decoding checks every ``<Description>`` (Template Schemas §7.2)
+        at its path (openjd-model 0.18.0)."""
+        with pytest.raises(DecodeValidationError) as excinfo:
+            decode_environment_template(
+                template={
+                    "specificationVersion": "environment-2023-09",
+                    "environment": {
+                        "name": "EnvX",
+                        "description": description,
+                        "variables": {"K": "v"},
+                    },
+                }
+            )
+        assert "environment -> description" in str(excinfo.value)
+        assert message in str(excinfo.value)
 
 
 class TestStepTemplate:

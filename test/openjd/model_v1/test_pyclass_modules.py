@@ -107,6 +107,10 @@ EXPECTED_MODULES: dict[str, str] = {
     "TemplateStepActions": "openjd.model._v1.template",
     "TemplateStepDependency": "openjd.model._v1.template",
     "TemplateStepScript": "openjd.model._v1.template",
+    # ENV_PARAMS extension types (openjd-rs#641)
+    "EnvironmentActivation": "openjd.model._v1.template",
+    "EnvironmentParameterDefinition": "openjd.model._v1.template",
+    "ExprField": "openjd.model._v1.template",
     # openjd.model._v1.job
     "Action": "openjd.model._v1.job",
     "AmountRequirement": "openjd.model._v1.job",

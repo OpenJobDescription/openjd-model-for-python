@@ -400,6 +400,22 @@ impl PyTaskParameterType {
         format!("TaskParameterType.{}", self.name())
     }
 
+    /// The expression type of `Task.Param.<name>` for a parameter of this
+    /// type (Expression Language, "Task Parameter Types").
+    fn expr_type(&self) -> crate::expr::PyExprType {
+        crate::expr::PyExprType {
+            inner: TaskParameterType::from(*self).expr_type(),
+        }
+    }
+
+    /// The expression type of `Task.RawParam.<name>`: the same as
+    /// `expr_type()`, except `string` for `PATH`.
+    fn raw_expr_type(&self) -> crate::expr::PyExprType {
+        crate::expr::PyExprType {
+            inner: TaskParameterType::from(*self).raw_expr_type(),
+        }
+    }
+
     /// Variant name as a string (e.g. `"INT"`, `"CHUNK_INT"`).
     ///
     /// Distinct from `as_str()` for the `CHUNK_INT` variant, whose

@@ -121,8 +121,10 @@ def test_v1_decode_job_template(expr: str, headline: str) -> None:
         lambda: v1_decode_job_template(template=_template(expr), supported_extensions=["EXPR"]),
         V1DecodeValidationError,
     )
+    # openjd-model 0.18.0 (openjd-rs#634) names the field that failed to parse.
     assert message.startswith(
         "'jobtemplate-2023-09' failed checks: "
+        "steps[0] -> script -> actions -> onRun -> args[0]: "
         f"Failed to parse interpolation expression at [0, {len(expr) + 6}]. "
         f"Reason: Syntax error: {headline}\n"
     )

@@ -132,6 +132,16 @@ bindings = generic.match_type(concrete)   # {TypeCode.TYPEVAR_T: ExprType("int")
 generic.substitute(bindings)              # ExprType("list[int]")
 ```
 
+An `ExprType` is at most `MAX_TYPE_DEPTH` (64) levels deep: lists, unions and
+signatures count a level each, and `unresolved[T]` is as deep as `T`. Since
+openjd-expr 0.18.0 (openjd-rs#578), `ExprType(code, params)`,
+`ExprType("list", params)`, `ExprType.list`, `ExprType.union`, `nullable()` and
+`substitute()` raise `ExpressionError` (`Type nesting depth exceeded limit
+(64)`) for a type deeper than that; before, such a type was built and `==`,
+`hash` and `str` on it could overflow the stack. A type parsed from a string
+stops at 10 levels of nesting (11 deep), and deeper text raises `ValueError`,
+as any unparsable type string does.
+
 ### `TypeCode`
 
 Enum identifying the kind of an `ExprType`.
@@ -1032,10 +1042,11 @@ err.message_with_expr_prefix("x = ")
 ## Constants
 
 ```python
-from openjd.expr import DEFAULT_MEMORY_LIMIT, DEFAULT_OPERATION_LIMIT
+from openjd.expr import DEFAULT_MEMORY_LIMIT, DEFAULT_OPERATION_LIMIT, MAX_TYPE_DEPTH
 
 DEFAULT_MEMORY_LIMIT      # 100_000_000 (100 MB)
 DEFAULT_OPERATION_LIMIT   # 10_000_000 (10 million)
+MAX_TYPE_DEPTH            # 64, the deepest an ExprType can be (openjd-expr 0.18.0)
 ```
 
 ## Pickle Support

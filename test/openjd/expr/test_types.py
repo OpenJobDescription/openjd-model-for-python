@@ -804,3 +804,55 @@ class TestExprTypeArityValidation:
         ):
             with pytest.raises(ValueError, match="does not accept type parameters"):
                 ExprType(tc, [ExprType("int")])
+
+
+class TestTypeDepthLimit:
+    """openjd-expr 0.18.0 (openjd-rs#578) bounds how deep an ``ExprType`` can
+    be, and every constructor and ``substitute`` refuses a deeper one with
+    ``ExpressionError``. Before, such a type built and could overflow the
+    stack in ``==``, ``hash`` and ``str``."""
+
+    def test_the_limit_is_exported(self) -> None:
+        from openjd.expr import MAX_TYPE_DEPTH
+
+        assert MAX_TYPE_DEPTH == 64
+
+    def _deepest_list(self) -> ExprType:
+        # `int` is one level and each `list[...]` adds one.
+        t = INT
+        for _ in range(63):
+            t = ExprType.list(t)
+        return t
+
+    def test_list_refuses_one_level_past_the_limit(self) -> None:
+        from openjd.expr import ExpressionError
+
+        t = self._deepest_list()
+        assert str(t).count("list[") == 63
+        with pytest.raises(ExpressionError, match=r"Type nesting depth exceeded limit \(64\)"):
+            ExprType.list(t)
+
+    def test_every_constructor_refuses(self) -> None:
+        from openjd.expr import ExpressionError
+
+        t = self._deepest_list()
+        with pytest.raises(ExpressionError, match="Type nesting depth"):
+            ExprType(TypeCode.LIST, [t])
+        with pytest.raises(ExpressionError, match="Type nesting depth"):
+            ExprType("list", [t])
+        with pytest.raises(ExpressionError, match="Type nesting depth"):
+            ExprType.union([t, STRING])
+        with pytest.raises(ExpressionError, match="Type nesting depth"):
+            t.nullable()
+
+    def test_substitute_refuses(self) -> None:
+        from openjd.expr import ExpressionError
+
+        generic = ExprType(TypeCode.LIST, [ExprType("T")])
+        with pytest.raises(ExpressionError, match="Type nesting depth"):
+            generic.substitute({TypeCode.TYPEVAR_T: self._deepest_list()})
+
+    def test_a_parsed_type_stops_at_ten_levels_of_nesting(self) -> None:
+        ExprType("list[" * 10 + "int" + "]" * 10)
+        with pytest.raises(ValueError):
+            ExprType("list[" * 11 + "int" + "]" * 11)

@@ -60,6 +60,9 @@ class TestTemplateSpecificationVersion:
         assert t.specification_version.value == "jobtemplate-2023-09"
 
 
+_UNRELEASED_EXTENSION = "ENV_PARAMS"
+
+
 def _rust_extension_members() -> set[str]:
     # `ModelExtension` is a PyO3 pyclass enum, not a real `enum.Enum`, so
     # it is not iterable. Discover members by identity instead of relying
@@ -92,7 +95,21 @@ class TestModelExtension:
         # set of 2023-09 extensions. Divergence in either direction is a
         # bug: a missing member means the catch-all aliases it to the
         # wrong extension; an extra member means Python cannot name it.
-        assert _rust_extension_members() == {e.value for e in ExtensionName}
+        # ENV_PARAMS (openjd-rs#641) is the one exception: openjd-model
+        # decodes it behind an unstable opt-in, and the pure-Python model
+        # does not know it.
+        assert _rust_extension_members() == {e.value for e in ExtensionName} | {
+            _UNRELEASED_EXTENSION
+        }
+
+    def test_the_unreleased_extension_maps_to_itself(self) -> None:
+        # ENV_PARAMS has its own member, so a profile that lists it enables
+        # ENV_PARAMS and not, through the catch-all, EXPR. ``from_str``
+        # does not parse it, as openjd-model's ``FromStr`` does not, so an
+        # allowlist built from names cannot enable it by accident.
+        ext = ModelExtension.ENV_PARAMS
+        assert ext.as_str() == ext.name == _UNRELEASED_EXTENSION
+        assert ModelExtension.from_str(_UNRELEASED_EXTENSION) is None
 
     @pytest.mark.parametrize("name", [e.value for e in ExtensionName])
     def test_name_round_trips_to_its_own_member(self, name: str) -> None:
@@ -103,3 +120,27 @@ class TestModelExtension:
         assert parsed is not None, f"{name} is not recognized by the Rust binding"
         assert parsed.name == name
         assert parsed.as_str() == name
+
+
+class TestTaskParameterTypeExprTypes:
+    """``expr_type`` types ``Task.Param.<name>`` and ``raw_expr_type`` types
+    ``Task.RawParam.<name>``; they differ only for PATH (openjd-model 0.18.0,
+    openjd-rs#638)."""
+
+    @pytest.mark.parametrize(
+        "name, param, raw",
+        [
+            ("INT", "int", "int"),
+            ("FLOAT", "float", "float"),
+            ("STRING", "string", "string"),
+            ("PATH", "path", "string"),
+            ("CHUNK_INT", "range_expr", "range_expr"),
+        ],
+    )
+    def test_types(self, name: str, param: str, raw: str) -> None:
+        from openjd.expr import ExprType
+        from openjd.model._v1.types import TaskParameterType
+
+        t = getattr(TaskParameterType, name)
+        assert t.expr_type() == ExprType(param)
+        assert t.raw_expr_type() == ExprType(raw)
