@@ -274,29 +274,36 @@ was entered with (openjd-rs#536).
 the table the environment was entered with: the `enter_environment`
 argument, else the environment's own table, else one built from the job
 parameter values (openjd-rs#632 in openjd-sessions 0.12.0). Before, it
-always built one from the job parameter values. An `Environment` from
-`create_job` has its own table, and `enter_environment` with no
+always built one from the job parameter values. A Job Environment from
+`create_job` (`job.job_environments`) has its own table, and `enter_environment` with no
 `resolved_symtab` resolves against it, so `Job.Name` works in its
 `variables`, `onEnter` and `onExit`. An `Environment` from
 `create_environment` has none, so it resolves against the job parameter
-values.
+values. So does a Step Environment from `create_job`
+(`step.step_environments`), which has no table of its own: pass
+`step.resolved_symtab` to resolve `Job.Name` in it.
 
 A CHUNK[INT] task value must be a `RangeExpr` or a string in
 range-expression form. The session binds `Task.Param.<name>` and
 `Task.RawParam.<name>` to that range, written in canonical form except
-that `<N>-<M>` is kept, so `"6,5"` is `5,6` and `Task.Param.X[1]` and
-`max(Task.Param.X)` work. Any other value, such as `5`, `[1, 2]` or
+that a string `<N>-<M>` is kept, so `"6,5"` is `5,6` and `Task.Param.X[1]` and
+`max(Task.Param.X)` work. A `RangeExpr` is written as `str(RangeExpr)`, so
+`RangeExpr("1-2")` binds `1,2`. Any other value, such as `5`, `[1, 2]` or
 `"abc"`, fails the task (openjd-rs#638 in openjd-sessions 0.12.1). A
 PATH task value given as a path `ExprValue` binds
 `Task.RawParam.<name>` as a string; the same value for a job parameter
 still binds `RawParam.<name>` as a path (a strict xfail in
 `test/openjd/sessions/test_known_gaps.py`). A PATH value must be a
-string or a path, and a LIST[PATH] value a list of them. Any other value
+string or a path, and a LIST[PATH] value a list of them or a single path
+(which binds `Param.<name>` as a scalar path, a strict xfail in
+`test_known_gaps.py`). Any other value that converts to an `ExprValue`
 fails the action with `Failed to coerce parameter '<symbol>': Cannot
-coerce <type> to path`, except that a list for a PATH task parameter
-fails with `Failed to coerce parameter 'Task.RawParam.<name>': Cannot
-coerce list[string] to string` (openjd-rs#639 in openjd-sessions
-0.12.1). Before, the action ran with an empty path or the value's text.
+coerce <type> to path`, except for a PATH task parameter given a list or
+`None`, which fails with `Failed to coerce parameter
+'Task.RawParam.<name>': Cannot coerce <type> to string`, such as
+`list[string]` or `nulltype` (openjd-rs#639 in openjd-sessions 0.12.1).
+A Python value that does not convert to an `ExprValue`, such as a
+`pathlib.Path`, raises `TypeError` from the call, and no action starts. Before, the action ran with an empty path or the value's text.
 
 White space around a number in an INT or FLOAT job or task parameter
 value is ignored, so `" 7 "` is `7` and `" 1.50 "` is `1.50`

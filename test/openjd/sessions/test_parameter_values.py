@@ -77,6 +77,8 @@ def _chunk(value: Any) -> dict[str, Any]:
         pytest.param("5-6:1", "5,6", id="step one"),
         pytest.param("7", "7", id="single"),
         pytest.param(RangeExpr("1-10"), "1-10", id="RangeExpr"),
+        pytest.param("1-2", "1-2", id="string N-M kept"),
+        pytest.param(RangeExpr("1-2"), "1,2", id="RangeExpr written as str(RangeExpr)"),
     ],
 )
 def test_chunk_int_task_value_is_a_range_expr(tmp_path: Path, value: Any, text: str) -> None:

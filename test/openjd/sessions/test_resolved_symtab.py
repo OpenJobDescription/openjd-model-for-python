@@ -165,6 +165,60 @@ def test_a_job_environment_entered_without_a_table_resolves_job_name(tmp_path: P
         session.cleanup()
 
 
+def test_a_step_environment_needs_the_step_table_for_job_name(tmp_path: Path) -> None:
+    """A Step Environment from ``create_job`` has no table of its own (unchanged
+    by openjd-rs#632), so entered without one ``Job.Name`` is undefined.
+    ``step.resolved_symtab`` resolves it."""
+    out = tmp_path / "out.txt"
+    job_template = decode_job_template(
+        supported_extensions=["EXPR"],
+        template={
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "TJ",
+            "extensions": ["EXPR"],
+            "steps": [
+                {
+                    "name": "S",
+                    "stepEnvironments": [
+                        {
+                            "name": "SE",
+                            "script": {
+                                "actions": {"onEnter": _writer(out, "enter", "{{Job.Name}}")}
+                            },
+                        }
+                    ],
+                    "script": {"actions": {"onRun": {"command": "true"}}},
+                }
+            ],
+        },
+    )
+    step = create_job(job_template=job_template, job_parameter_values={}).steps[0]
+    assert step.step_environments is not None
+    environment = step.step_environments[0]
+    session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
+    try:
+        session.enter_environment(environment=environment)
+        _settle(session)
+        status = session.action_status
+        assert status is not None
+        assert (status.state, status.fail_message) == (
+            ActionState.FAILED,
+            "Failed to resolve argument: Undefined variable: 'Job.Name'.\n  Job.Name\n  ~~~~^~~~",
+        )
+    finally:
+        session.cleanup()
+    session = Session(
+        session_id="s2", job_parameter_values={}, session_root_directory=str(tmp_path)
+    )
+    try:
+        session.enter_environment(environment=environment, resolved_symtab=step.resolved_symtab)
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == "enter|TJ\n"
+    finally:
+        session.cleanup()
+
+
 def test_a_standalone_environment_entered_without_a_table_uses_the_job_parameters(
     tmp_path: Path,
 ) -> None:

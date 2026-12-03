@@ -165,6 +165,30 @@ class TestTemplateScopeLiteralPathsAreCheckedAtDecode:
         )
 
 
+class TestATemplateScopeErrorIsReportedOnce:
+    """v0's reference check visits a ``cancelation`` value once per union member
+    it could be, so a failing expression in ``notifyPeriodInSeconds`` was
+    reported twice once this check ran there. It is reported once, as v1 does."""
+
+    def test_notify_period_in_seconds(self) -> None:
+        template = _template(
+            on_run={
+                "command": "echo",
+                "cancelation": {
+                    "mode": "NOTIFY_THEN_TERMINATE",
+                    "notifyPeriodInSeconds": "{{ " + _BAD + " }}",
+                },
+            }
+        )
+        assert _v0_error(template) == (
+            "1 validation errors for JobTemplate\n"
+            "steps[0] -> script -> actions -> onRun -> cancelation -> notifyPeriodInSeconds:\n"
+            "\tFailed to parse interpolation expression at [0, 29]. Cannot convert 'b' to int"
+            + _caret(_BAD)
+        )
+        assert _v1_error(template).startswith("1 validation error for JobTemplate\n")
+
+
 class TestHostFunctionsInATemplateScopeLet:
     """A step ``let`` is evaluated at job creation, where no host context exists.
     v0 refuses ``apply_path_mapping`` in one at decode, as it does in a

@@ -336,6 +336,25 @@ class TestStepDependency:
         dep = StepDependency(environment="E")
         assert dep.required is None and dep.is_required() is True
 
+    def test_a_parameters_dict_changed_while_converting_does_not_panic(self) -> None:
+        """Converting a value runs ``json.dumps``, which calls a dict subclass's
+        ``items()``. One that changes the outer dict used to raise PyO3's
+        ``PanicException`` ("dictionary changed size during iteration"), and one
+        that swapped a key kept the new key and lost the old one. The binding
+        reads a snapshot of the dict, as decoding a template does."""
+        outer: dict[str, Any] = {}
+
+        class Mutating(dict):
+            def items(self):  # type: ignore[override]
+                outer.pop("B", None)
+                outer["C"] = 3
+                return super().items()
+
+        outer["A"] = Mutating(x=1)
+        outer["B"] = 2
+        dep = StepDependency(environment="E", parameters=outer)
+        assert dep.parameters == {"A": {"x": 1}, "B": 2}
+
     def test_a_str_with_braces_must_parse(self) -> None:
         with pytest.raises(ExpressionError, match="Braces mismatch"):
             StepDependency(environment="E", parameters={"A": "a{{b"})
@@ -398,6 +417,19 @@ class TestExprField:
             template=et, supported_extensions=_EXTS, caller_limits=_OPT_IN
         )
         assert tpl.environment.enable_if == ExprField(value)
+
+    def test_an_int_subclass_cannot_make_a_non_finite_float(self) -> None:
+        """An int outside the i64 and u64 ranges is read as a float with
+        ``int.__float__``, so a subclass's own ``__float__`` cannot build an
+        ``ExprField(nan)`` that then fails to unpickle."""
+
+        class NanInt(int):
+            def __float__(self) -> float:
+                return float("nan")
+
+        field = ExprField(NanInt(2**70))
+        assert field == ExprField(float(2**70))
+        assert pickle.loads(pickle.dumps(field)) == field
 
     def test_eq_defers_to_the_other_operand(self) -> None:
         assert ExprField(1) == mock.ANY

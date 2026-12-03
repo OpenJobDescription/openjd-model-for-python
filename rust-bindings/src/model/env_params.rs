@@ -152,7 +152,11 @@ pub(crate) fn env_param_value_map_from_py(
     d: &Bound<'_, PyDict>,
 ) -> PyResult<EnvironmentParameterValueMap> {
     let mut map = BTreeMap::new();
-    for (k, v) in d.iter() {
+    // Iterate over a snapshot: converting a value runs `json.dumps`, which
+    // can call user code (a dict subclass's `items()`) that changes `d`, and
+    // PyO3's live dict iterator panics when the size changes under it.
+    for item in d.items().iter() {
+        let (k, v): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let key: String = k.extract()?;
         map.insert(key, env_param_value_from_py(&v)?);
     }
@@ -299,7 +303,13 @@ impl PyExprField {
                      decoding refuses it",
                 ));
             } else {
-                let f: f64 = value.call_method0("__float__")?.extract()?;
+                // `int.__float__`, not the subclass's own `__float__`, so a
+                // subclass cannot turn the value into NaN or infinity.
+                let f: f64 = value
+                    .py()
+                    .get_type::<PyInt>()
+                    .call_method1("__float__", (value,))?
+                    .extract()?;
                 ExprField::Float(f)
             }
         } else if value.is_instance_of::<PyFloat>() {

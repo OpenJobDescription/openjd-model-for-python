@@ -588,7 +588,10 @@ evaluation, at most 32 of them, counts 1 MiB plus its length toward
 operations. A pattern that does not fit the budget is compiled for that call
 and not counted. `re_search('abc', 'b') != null` has a `peak_memory` above
 1 MiB, and an expression that uses a regex can exceed a `memory_limit` it fit
-in before.
+in before. Because the choice to cache is made when the pattern is compiled,
+a larger `memory_limit` can fail where a smaller one passes: a limit too small
+for the pattern leaves it uncached, and one large enough to hold the pattern caches it and
+leaves less for what follows (a strict xfail in `test_known_gaps.py`).
 
 ### `EvalResult`
 

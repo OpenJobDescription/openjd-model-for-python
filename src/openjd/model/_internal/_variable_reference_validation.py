@@ -202,7 +202,7 @@ def prevalidate_model_template_variable_references(
     if context is not None:
         context._prevalidation_expr_enabled = expr_enabled  # type: ignore[attr-defined]
 
-    return _validate_model_template_variable_references(
+    errors = _validate_model_template_variable_references(
         cls,
         _internal_deepcopy(values),
         ResolutionScope.TEMPLATE,
@@ -211,6 +211,25 @@ def prevalidate_model_template_variable_references(
         symbol_prefix="",
         context=context,
     )
+    return _without_repeats(errors)
+
+
+def _without_repeats(errors: list[InitErrorDetails]) -> list[InitErrorDetails]:
+    """Drop an error that repeats an earlier one at the same location.
+
+    Some values are visited twice by the traversal (a ``cancelation`` value is
+    checked as each union member it could be), so one bad expression in
+    ``notifyPeriodInSeconds`` or a wrap-hook ``timeout`` was reported twice.
+    """
+    seen: set[tuple[tuple, Any, str]] = set()
+    result: list[InitErrorDetails] = []
+    for error in errors:
+        key = (tuple(error.get("loc", ())), error.get("type", ""), str(error.get("ctx", {})))
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(error)
+    return result
 
 
 def _internal_deepcopy(value: Any) -> Any:

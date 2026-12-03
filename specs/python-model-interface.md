@@ -1174,8 +1174,9 @@ passes `CallerLimits(accept_unreleased_env_params=True)` **and** lists
 A document that lists `ENV_PARAMS` must also list `EXPR`. A field used without
 `ENV_PARAMS` is rejected at its path. Template validation checks the counts,
 names and constraints of `envParameterDefinitions` and the forms of each
-`<StepDependency>`; it does not check an expression field's value or a
-parameter value.
+`<StepDependency>`. It does not type-check or evaluate an expression field's
+value or a parameter value, but decoding refuses a parameter value containing
+`{{` that does not parse as a format string.
 
 ```python
 from openjd.model._v1 import CallerLimits, decode_job_template
@@ -1195,11 +1196,14 @@ template.profile.has_extension(ModelExtension.ENV_PARAMS)  # True
 for any other string. It pickles.
 
 `ExprField(value)` is the value of an expression field (Template Schemas §7.6),
-as written. `value` is a `bool`, `int` (signed 64-bit, else `OverflowError`),
-finite `float` (else `ValueError`), a `str`, which is always the source of one
+as written. `value` is a `bool`, an `int`, a finite `float` (else
+`ValueError`), a `str`, which is always the source of one
 expression without `{{ }}` (`"true"` is the expression `true`), or `None` for a
 present `null`. Any other type raises `TypeError`. An absent field is `None`
-in the getter, never `ExprField(None)`.
+in the getter, never `ExprField(None)`. An `int` is read as decoding reads a
+template number: a signed 64-bit value is an `int` field, one from 2^63 to
+2^64 - 1 raises `OverflowError`, and any other is read as the nearest float
+(`ExprField(2**64).kind == "float"`).
 
 ```python
 f = env.enable_if

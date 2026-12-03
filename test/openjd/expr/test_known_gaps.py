@@ -203,3 +203,20 @@ def test_deep_expr_type_round_trips_through_pickle() -> None:
         t = ExprType.list(t)
     # 11 lists around int is 12 levels, well inside MAX_TYPE_DEPTH.
     assert pickle.loads(pickle.dumps(t)) == t
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=ExpressionError,
+    reason=(
+        "openjd-expr 0.18.1 (openjd-rs#368) decides whether to cache a regex when "
+        "it compiles it, so a limit just large enough to cache the pattern can "
+        "fail where a smaller limit, which leaves it uncached, passes"
+    ),
+)
+def test_a_larger_memory_limit_never_fails_where_a_smaller_one_passes() -> None:
+    from openjd.expr import parse_expression
+
+    expr = parse_expression("re_search('abc', 'b') != null and len(string(round(1.0, 200000))) > 0")
+    assert expr.evaluate(memory_limit=300_000).item() is True
+    assert expr.evaluate(memory_limit=1_098_576).item() is True
