@@ -177,3 +177,39 @@ class TestUnresolvedHostContext:
         returns a new one."""
         with pytest.raises(ExpressionError, match="apply_path_mapping"):
             evaluate_expression("apply_path_mapping('/path')", profile=ExprProfile())
+
+
+class TestUnresolvedHostContextPathFunctions:
+    """Since openjd-expr 0.18.0 (openjd-rs#611), ``HostContext.unresolved()``
+    also stubs every ``path(...)`` overload and ``with_number(string, int)``,
+    because the worker's path format is not known yet. Each returns
+    ``unresolved[T]`` even for a POSIX literal. Before, they folded to a
+    value, and ``int(path('C:\\\\a\\\\5').name)`` failed at validation."""
+
+    _profile = ExprProfile().with_host_context(HostContext.unresolved())
+
+    @pytest.mark.parametrize(
+        "expr,expected_type",
+        [
+            ("path('/a/b')", "unresolved[path]"),
+            ("path('/a/b').name", "unresolved[string]"),
+            (r"int(path('C:\\a\\5').name)", "unresolved[int]"),
+            ("with_number('f_#.exr', 3)", "unresolved[string]"),
+        ],
+    )
+    def test_path_and_with_number_are_unresolved(self, expr: str, expected_type: str) -> None:
+        from openjd.expr import ExprType
+
+        result = evaluate_expression(expr, profile=self._profile)
+        assert result.type == ExprType(expected_type)
+
+    def test_default_profile_still_folds(self) -> None:
+        assert evaluate_expression("path('/a/b').name").item() == "b"
+        assert evaluate_expression("with_number('f_#.exr', 3)").item() == "f_3.exr"
+        with pytest.raises(ExpressionError, match=r"Cannot convert 'C:\\a\\5' to int"):
+            evaluate_expression(r"int(path('C:\\a\\5').name)")
+
+    def test_signature_errors_still_raise(self) -> None:
+        with pytest.raises(ExpressionError) as excinfo:
+            evaluate_expression("path(1)", profile=self._profile)
+        assert str(excinfo.value) == "No matching signature for path(int)\n  path(1)\n  ^~~~~~~"

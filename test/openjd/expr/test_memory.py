@@ -340,3 +340,55 @@ class TestMemoryAccountingInOpenjdExpr0_10_1:  # noqa: N801
         assert str(excinfo.value) == (
             "'name' property is not available for string. Available for: path\n  'abc'.name\n  ~~~~~~^~~~"
         )
+
+
+class TestRegexCacheMemory:
+    """openjd-expr 0.18.1 (openjd-rs#368) bounds the regex cache at 32 patterns
+    per evaluation and charges each cached pattern 1 MiB (the compiled-size
+    limit) plus its length to the memory budget. Before, the cache was not
+    counted, so an expression that also allocates can now exceed a
+    ``memory_limit`` it fit in. A pattern that would not fit the remaining
+    budget is compiled for one call and not cached or counted. The operation
+    side is pinned in ``test_string_operation_counting.py``."""
+
+    MIB = 1 << 20
+
+    def test_a_cached_pattern_counts_toward_peak_memory(self) -> None:
+        result = parse_expression("re_search('abc', 'b') != null").evaluate_with_metrics()
+        assert result.value.item() is True
+        assert result.peak_memory >= self.MIB
+
+    def test_a_pattern_that_does_not_fit_is_not_cached(self) -> None:
+        result = parse_expression("re_search('abc', 'b') != null").evaluate_with_metrics(
+            memory_limit=500_000
+        )
+        assert result.value.item() is True
+        assert result.peak_memory < 1000
+
+    def test_cached_regex_counts_toward_memory_limit(self) -> None:
+        alone = "len([x for x in range(4000)]) > 0"
+        assert parse_expression(alone).evaluate(memory_limit=1_500_000).item() is True
+
+        expr = "re_search('a', 'a') != null and len([x for x in range(4000)]) > 0"
+        with pytest.raises(ExpressionError) as excinfo:
+            parse_expression(expr).evaluate(memory_limit=1_500_000)
+        assert str(excinfo.value) == _memory_error(
+            1572929,
+            1500000,
+            expr,
+            "                                    ^~~~~~~~~~~~~~~~~~~~~~~~",
+        )
+
+    @staticmethod
+    def _peak_with_patterns(count: int) -> int:
+        # Each re_sub pattern ('x', 'xx', ...) is distinct, so each is a miss.
+        expr = f"len([re_sub('a', 'x' * (i + 1), '') for i in range({count})])"
+        return parse_expression(expr).evaluate_with_metrics().peak_memory
+
+    def test_the_cache_holds_at_most_32_patterns(self) -> None:
+        one = self._peak_with_patterns(1)
+        thirty_two = self._peak_with_patterns(32)
+        forty = self._peak_with_patterns(40)
+        assert thirty_two - one >= 31 * self.MIB
+        # Patterns past the 32nd do not raise the peak.
+        assert forty - thirty_two < self.MIB

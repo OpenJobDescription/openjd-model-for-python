@@ -48,6 +48,23 @@ sed -i '/"PyExprValueIter"/d; /"PyRangeExprIter"/d; /"PyStepParamSpaceIter"/d' s
 # as returning `T` directly.
 sed -i 's|def __next__(self) -> typing\.Optional\[dict\]: \.\.\.|def __next__(self) -> dict: ...|' src/openjd/_openjd_rs.pyi
 
+# `Job.parameters` builds a `PyDict` to keep openjd-model's order, which
+# pyo3-stub-gen can only type as a bare `dict`. Restore the value type.
+python3 - <<'PYI_JOB_PARAMS'
+from pathlib import Path
+
+p = Path("src/openjd/_openjd_rs.pyi")
+text = p.read_text()
+start = text.index("class Job:")
+end = text.index("\nclass ", start + 1)
+body = text[start:end].replace(
+    "def parameters(self) -> dict:",
+    "def parameters(self) -> builtins.dict[builtins.str, JobParameter]:",
+    1,
+)
+p.write_text(text[:start] + body + text[end:])
+PYI_JOB_PARAMS
+
 # Fill in iterator-protocol methods on the internal `Py*Iter` classes.
 # pyo3-stub-gen emits them as empty marker classes (`class Foo: ...`),
 # but they're returned from `__iter__` accessors elsewhere in the

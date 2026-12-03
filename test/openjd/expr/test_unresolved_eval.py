@@ -569,6 +569,40 @@ class TestUnknownSubscript:
         assert result.type == ExprType("unresolved[list[int]]")
 
 
+class TestUnknownSubscriptReceiverType:
+    """Since openjd-expr 0.18.1 (openjd-rs#626) a subscript is checked by its
+    receiver's type, resolved or not. A subscript or slice of an unresolved
+    ``path``, ``int``, ``float`` or ``bool`` raises ``Cannot subscript type
+    <type>``. Before, it returned an unresolved value (``unresolved[bool]``
+    raised ``No matching signature for __getitem__(bool, int)``), so
+    validation accepted what a run refused."""
+
+    @pytest.mark.parametrize("type_name", ["path", "int", "float", "bool"])
+    @pytest.mark.parametrize(
+        "expr,caret",
+        [("X[0]", "~^~~"), ("X[0:1]", "~^~~~~"), ("X[::-1]", "~^~~~~~")],
+    )
+    def test_unresolved_receiver_cannot_be_subscripted(
+        self, type_name: str, expr: str, caret: str
+    ) -> None:
+        values = SymbolTable({"X": ExprValue.unresolved(type_name)})
+        with pytest.raises(ExpressionError) as exc_info:
+            evaluate_expression(expr, values=values)
+        assert str(exc_info.value) == f"Cannot subscript type {type_name}\n  {expr}\n  {caret}"
+
+    def test_unresolved_range_expr_index(self) -> None:
+        values = SymbolTable({"X": ExprValue.unresolved("range_expr")})
+        assert evaluate_expression("X[0]", values=values).type == ExprType("unresolved[int]")
+
+    @pytest.mark.parametrize("expr", ["X[0:1]", "X[::-1]"])
+    def test_unresolved_range_expr_slice_type(self, expr: str) -> None:
+        """A slice of a ``range_expr`` may not be a range, so the type is the
+        union. Before, ``X[::-1]`` was ``unresolved[range_expr]``."""
+        values = SymbolTable({"X": ExprValue.unresolved("range_expr")})
+        result = evaluate_expression(expr, values=values)
+        assert result.type == ExprType("unresolved[list[int] | range_expr]")
+
+
 class TestUnknownFail:
     """Test fail() behavior with unresolved values."""
 

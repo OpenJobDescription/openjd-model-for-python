@@ -29,12 +29,9 @@
 //! | `PathTaskParameter` | `list[str]` | (absent) |
 //! | `ChunkIntTaskParameter` | `list[int] \| RangeExpr` | `TaskChunksDefinition` |
 //!
-//! `IntTaskParameter` does *not* carry `chunks` even though the
-//! underlying Rust struct has `chunks: Option<ResolvedChunks>`,
-//! because no resolver path ever produces `Some(_)` on the `Int`
-//! variant — chunks are exclusively a `ChunkInt` concern. Mirroring
-//! the runtime *behaviour* is more useful than mirroring the
-//! struct field declaration.
+//! `IntTaskParameter` has no `chunks`: since openjd-model 0.17.0
+//! (openjd-rs#612) the Rust `TaskParameter::Int` variant has none either,
+//! and a chunked parameter is `ChunkInt` and nothing else.
 
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};

@@ -609,24 +609,26 @@ impl PyCallerLimits {
     }
 
     fn __repr__(&self) -> String {
+        use crate::py_repr::py_opt_num;
+        let l = &self.inner;
         format!(
-            "CallerLimits(max_step_count={:?}, max_env_count={:?}, max_task_count={:?}, \
-             max_step_script_size={:?}, max_environment_size={:?}, max_template_size={:?}, \
-             max_resolved_arg_len={:?}, max_resolved_data_len={:?}, \
-             max_eval_memory_bytes={:?}, max_eval_operations={:?}, \
-             max_step_environment_entries={:?}, accept_unreleased_env_params={})",
-            self.inner.max_step_count,
-            self.inner.max_env_count,
-            self.inner.max_task_count,
-            self.inner.max_step_script_size,
-            self.inner.max_environment_size,
-            self.inner.max_template_size,
-            self.inner.max_resolved_arg_len,
-            self.inner.max_resolved_data_len,
-            self.inner.max_eval_memory_bytes,
-            self.inner.max_eval_operations,
-            self.inner.max_step_environment_entries,
-            if self.inner.accept_unreleased_env_params {
+            "CallerLimits(max_step_count={}, max_env_count={}, max_task_count={}, \
+             max_step_script_size={}, max_environment_size={}, max_template_size={}, \
+             max_resolved_arg_len={}, max_resolved_data_len={}, \
+             max_eval_memory_bytes={}, max_eval_operations={}, \
+             max_step_environment_entries={}, accept_unreleased_env_params={})",
+            py_opt_num(l.max_step_count),
+            py_opt_num(l.max_env_count),
+            py_opt_num(l.max_task_count),
+            py_opt_num(l.max_step_script_size),
+            py_opt_num(l.max_environment_size),
+            py_opt_num(l.max_template_size),
+            py_opt_num(l.max_resolved_arg_len),
+            py_opt_num(l.max_resolved_data_len),
+            py_opt_num(l.max_eval_memory_bytes),
+            py_opt_num(l.max_eval_operations),
+            py_opt_num(l.max_step_environment_entries),
+            if l.accept_unreleased_env_params {
                 "True"
             } else {
                 "False"

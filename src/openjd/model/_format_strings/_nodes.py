@@ -17,7 +17,7 @@ class Node(ABC):
 
     @abstractmethod
     def validate_symbol_refs(
-        self, *, symbols: set[str], symbol_types: Any = None
+        self, *, symbols: set[str], symbol_types: Any = None, template_scope: bool = False
     ) -> None:  # pragma: no cover
         """Verifies that the expression rooted at this node is valid
         given the definitions of symbols in a symbol table.
@@ -31,6 +31,8 @@ class Node(ABC):
 
         Args:
             symbols (set[str]): The names of symbols visible to this expression.
+            template_scope (bool): The expression is in a TEMPLATE-scope field,
+                which is resolved at job creation with no host context.
         """
         pass
 
@@ -112,7 +114,9 @@ class FullNameNode(Node):
 
     name: str
 
-    def validate_symbol_refs(self, *, symbols: set[str], symbol_types: Any = None) -> None:
+    def validate_symbol_refs(
+        self, *, symbols: set[str], symbol_types: Any = None, template_scope: bool = False
+    ) -> None:
         if self.name not in symbols:
             raise _missing_symbol_error(self.name, symbols)
 
@@ -163,8 +167,26 @@ class ExprNode(Node):
         excluded by the engine."""
         return set(self._parsed.accessed_symbols)
 
-    def validate_symbol_refs(self, *, symbols: set[str], symbol_types: Any = None) -> None:
+    def validate_symbol_refs(
+        self, *, symbols: set[str], symbol_types: Any = None, template_scope: bool = False
+    ) -> None:
         accessed = set(self._parsed.accessed_symbols)
+
+        # A TEMPLATE-scope field is resolved at job creation, where there is
+        # no host context and a literal path has the submitter's path format.
+        # Since openjd-expr 0.18.0 (openjd-rs#611), the unresolved host
+        # context leaves `path(...)` and `with_number` unresolved because the
+        # worker's path format is not known, so the check `__init__` ran
+        # misses their errors here. Check again without a host context, as
+        # openjd-model does for a TEMPLATE-scope field. An expression that
+        # calls a host-context function is reported for that by the caller.
+        from ._expr_support import HOST_CONTEXT_FUNCTIONS
+
+        no_host = template_scope and not (self.called_functions & HOST_CONTEXT_FUNCTIONS)
+        if no_host and not accessed:
+            from ._expr_support import static_validate_symbol_free
+
+            static_validate_symbol_free(self.expr, host_context=False)
 
         # Typed validation: if every accessed symbol resolves to a defined
         # symbol prefix whose EXPR type is known (e.g. job parameters), validate
@@ -189,7 +211,9 @@ class ExprNode(Node):
                 prefix_types[prefix] = symbol_types[prefix]
             if fully_typed:
                 # Raises model ExpressionError on a type/method error.
-                validate_typed_expression(self._parsed, typed_symbols=prefix_types)
+                validate_typed_expression(
+                    self._parsed, typed_symbols=prefix_types, host_context=not no_host
+                )
                 self._check_comprehension_shadowing(symbols)
                 return
 

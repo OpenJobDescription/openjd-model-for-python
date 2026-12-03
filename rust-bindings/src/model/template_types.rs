@@ -19,7 +19,7 @@
 //! in the bindings.
 
 use pyo3::prelude::*;
-use pyo3::types::PyDict;
+use pyo3::types::{PyDict, PyList};
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::*;
 
@@ -1057,16 +1057,22 @@ impl PyEnvironment {
         format!("Environment(name={:?})", self.inner.name)
     }
 
-    /// Pickle support. An Environment with `env_parameter_definitions`
-    /// raises `TypeError`, since an `EnvironmentParameterDefinition` does
-    /// not pickle; every other field round-trips.
+    /// Pickle support. An Environment with a non-empty
+    /// `env_parameter_definitions` raises `TypeError`, since an
+    /// `EnvironmentParameterDefinition` does not pickle; every other field,
+    /// and an empty list, round-trips.
     #[allow(clippy::type_complexity)]
     fn __reduce__<'py>(
         slf: PyRef<'py, Self>,
         py: Python<'py>,
     ) -> PyResult<(Bound<'py, PyAny>, Py<pyo3::types::PyTuple>)> {
         use pyo3::types::PyTuple;
-        if slf.inner.env_parameter_definitions.is_some() {
+        if slf
+            .inner
+            .env_parameter_definitions
+            .as_ref()
+            .is_some_and(|v| !v.is_empty())
+        {
             return Err(pyo3::exceptions::PyTypeError::new_err(
                 "cannot pickle a TemplateEnvironment with env_parameter_definitions: \
                  EnvironmentParameterDefinition does not pickle",
@@ -1085,6 +1091,10 @@ impl PyEnvironment {
         }
         if let Some(v) = slf.variables(py)? {
             kwargs.set_item("variables", v)?;
+        }
+        if slf.inner.env_parameter_definitions.is_some() {
+            // Only an empty list reaches here; keep it distinct from absent.
+            kwargs.set_item("env_parameter_definitions", PyList::empty(py))?;
         }
         if let Some(a) = slf.activation() {
             kwargs.set_item("activation", a)?;
@@ -1487,6 +1497,12 @@ impl PyStepDependency {
     /// `required` with its default applied: `True` when absent.
     fn is_required(&self) -> bool {
         self.inner.is_required()
+    }
+
+    /// Equal when every field is equal, as openjd-model's `StepDependency`
+    /// compares. Not hashable, since the class is not frozen.
+    fn __eq__(&self, other: PyRef<'_, Self>) -> bool {
+        other.inner == self.inner
     }
 
     fn __repr__(&self) -> String {

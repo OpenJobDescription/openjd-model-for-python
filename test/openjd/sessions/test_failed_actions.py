@@ -1,7 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""How ``Session`` handles a failed action, through openjd-sessions 0.10.0.
+"""How ``Session`` handles a failed action, through openjd-sessions 0.12.1.
 
 - openjd-rs#532: when ``run_task``, ``enter_environment`` or
   ``exit_environment`` fails before its subprocess starts, for example because a parameter value can't be coerced,
@@ -18,6 +18,9 @@
 - openjd-rs#530: white space around a number in an INT or FLOAT parameter
   value is ignored. Before, such a value failed before the action started,
   which the binding didn't report, so the task silently didn't run.
+- openjd-rs#639: a PATH or LIST[PATH] job or task parameter value that isn't
+  a string or a path fails the action. Before, the action ran with an empty
+  path, or with the value's text for ``RawParam``.
 
 What a session does with a call it refuses is in ``test_refused_calls.py``.
 """
@@ -28,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+
+import pytest
 
 from openjd._openjd_rs import (
     ActionState,
@@ -193,5 +198,77 @@ def test_white_space_around_a_numeric_parameter_value_is_ignored(tmp_path: Path)
         assert status is not None
         assert status.state == ActionState.SUCCESS
         assert out.read_text() == "7|1.50"
+    finally:
+        session.cleanup()
+
+
+@pytest.mark.parametrize(
+    "job_parameter_values, task_parameter_values, message",
+    [
+        pytest.param(
+            {"P": {"type": "PATH", "value": 5}},
+            None,
+            "Failed to coerce parameter 'Param.P': Cannot coerce int to path",
+            id="job int",
+        ),
+        pytest.param(
+            {},
+            {"P": {"type": "PATH", "value": 5}},
+            "Failed to coerce parameter 'Task.Param.P': Cannot coerce int to path",
+            id="task int",
+        ),
+        pytest.param(
+            {"P": {"type": "PATH", "value": None}},
+            None,
+            "Failed to coerce parameter 'Param.P': Cannot coerce nulltype to path",
+            id="job None",
+        ),
+        pytest.param(
+            {"P": {"type": "PATH", "value": True}},
+            None,
+            "Failed to coerce parameter 'Param.P': Cannot coerce bool to path",
+            id="job bool",
+        ),
+        pytest.param(
+            {"P": {"type": "PATH", "value": 1.5}},
+            None,
+            "Failed to coerce parameter 'Param.P': Cannot coerce float to path",
+            id="job float",
+        ),
+        pytest.param(
+            {"P": {"type": "LIST[PATH]", "value": [1]}},
+            None,
+            "Failed to coerce parameter 'Param.P': Cannot coerce int to path",
+            id="job LIST[PATH] of int",
+        ),
+        pytest.param(
+            {},
+            {"P": {"type": "PATH", "value": ["/a"]}},
+            "Failed to coerce parameter 'Task.RawParam.P': Cannot coerce list[string] to string",
+            id="task list",
+        ),
+    ],
+)
+def test_a_path_parameter_value_that_is_not_a_path_fails_the_action(
+    tmp_path: Path,
+    job_parameter_values: dict[str, Any],
+    task_parameter_values: Any,
+    message: str,
+) -> None:
+    session = Session(
+        session_id="s",
+        job_parameter_values=job_parameter_values,
+        session_root_directory=str(tmp_path),
+    )
+    try:
+        session.run_task(
+            step_script=_step_script(_python("")),
+            task_parameter_values=task_parameter_values,
+        )
+        _settle(session)
+        status = session.action_status
+        assert status is not None
+        assert (status.state, status.fail_message) == (ActionState.FAILED, message)
+        assert session.state == SessionState.READY_ENDING
     finally:
         session.cleanup()

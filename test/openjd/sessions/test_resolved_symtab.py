@@ -1,0 +1,188 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Which symbol table an environment's actions resolve against when the caller
+gives no ``resolved_symtab``, through openjd-sessions 0.12.1.
+
+openjd-rs#632 changed both calls:
+
+- ``exit_environment`` with no ``resolved_symtab`` resolves ``onExit`` against
+  the table the environment was entered with. Before, it built a table from
+  the session's job parameter values, so an exit after an enter with an
+  explicit table saw different values, or failed when the session had no
+  value for the parameter.
+- ``enter_environment`` with no ``resolved_symtab`` resolves an ``Environment``
+  from ``create_job`` against the environment's own table, so ``Job.Name``
+  works in its ``variables``, ``onEnter`` and ``onExit``. Before, the enter
+  failed with ``Undefined variable: 'Job.Name'``. An ``Environment`` from
+  ``create_environment`` has no table of its own, so it still resolves
+  against the job parameter values.
+
+What ``exit_environment`` does with a ``resolved_symtab`` it can't use is in
+``test_failed_actions.py``.
+"""
+
+from __future__ import annotations
+
+import sys
+import time
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from openjd._openjd_rs import (
+    ActionState,
+    SerializedSymbolTable,
+    Session,
+    SessionState,
+    SymbolTable,
+    create_environment,
+    create_job,
+    decode_environment_template,
+    decode_job_template,
+)
+
+
+def _writer(out: Path, *fields: str) -> dict[str, Any]:
+    """An action that appends ``fields``, joined by ``|``, as a line of ``out``."""
+    code = "import sys; open(sys.argv[1], 'a').write('|'.join(sys.argv[2:]) + '\\n')"
+    return {"command": sys.executable, "args": ["-c", code, str(out), *fields]}
+
+
+def _settle(session: Session) -> None:
+    deadline = time.monotonic() + 30
+    while session.state == SessionState.RUNNING and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert session.state != SessionState.RUNNING, "action did not finish within 30s"
+
+
+def _assert_succeeded(session: Session) -> None:
+    status = session.action_status
+    assert status is not None
+    assert (status.state, status.fail_message) == (ActionState.SUCCESS, None)
+
+
+def _param_x_environment(out: Path) -> Any:
+    return create_environment(
+        decode_environment_template(
+            template={
+                "specificationVersion": "environment-2023-09",
+                "parameterDefinitions": [{"name": "X", "type": "STRING"}],
+                "environment": {
+                    "name": "E",
+                    "script": {
+                        "actions": {
+                            "onEnter": _writer(out, "enter", "{{Param.X}}"),
+                            "onExit": _writer(out, "exit", "{{Param.X}}"),
+                        }
+                    },
+                },
+            }
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "job_parameter_values",
+    [
+        pytest.param({"X": {"type": "STRING", "value": "from-session"}}, id="session has X"),
+        pytest.param({}, id="session lacks X"),
+    ],
+)
+def test_exit_without_a_table_uses_the_enter_time_table(
+    tmp_path: Path, job_parameter_values: dict[str, Any]
+) -> None:
+    """Before openjd-rs#632 the exit read ``from-session`` when the session
+    had a value for ``X``, and failed with ``Failed to resolve argument:
+    Undefined variable: 'Param.X'.`` when it had none."""
+    out = tmp_path / "out.txt"
+    table = SymbolTable()
+    table["Param.X"] = "from-table"
+    session = Session(
+        session_id="s",
+        job_parameter_values=job_parameter_values,
+        session_root_directory=str(tmp_path),
+    )
+    try:
+        identifier = session.enter_environment(
+            environment=_param_x_environment(out),
+            resolved_symtab=SerializedSymbolTable.from_symtab(table),
+        )
+        _settle(session)
+        _assert_succeeded(session)
+        session.exit_environment(identifier=identifier)
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == "enter|from-table\nexit|from-table\n"
+    finally:
+        session.cleanup()
+
+
+def test_a_job_environment_entered_without_a_table_resolves_job_name(tmp_path: Path) -> None:
+    out = tmp_path / "out.txt"
+    job_template = decode_job_template(
+        supported_extensions=["EXPR"],
+        template={
+            "specificationVersion": "jobtemplate-2023-09",
+            "name": "TJ",
+            "extensions": ["EXPR"],
+            "parameterDefinitions": [{"name": "P", "type": "STRING", "default": "pv"}],
+            "jobEnvironments": [
+                {
+                    "name": "JE",
+                    "variables": {"V": "{{Job.Name}}"},
+                    "script": {
+                        "actions": {
+                            "onEnter": _writer(out, "enter", "{{Job.Name}}", "{{Param.P}}"),
+                            "onExit": _writer(out, "exit", "{{Job.Name}}", "{{Param.P}}"),
+                        }
+                    },
+                }
+            ],
+            "steps": [{"name": "S", "script": {"actions": {"onRun": {"command": "true"}}}}],
+        },
+    )
+    job_environments = create_job(
+        job_template=job_template, job_parameter_values={}
+    ).job_environments
+    assert job_environments is not None
+    environment = job_environments[0]
+    session = Session(
+        session_id="s",
+        job_parameter_values={"P": {"type": "STRING", "value": "pv"}},
+        session_root_directory=str(tmp_path),
+    )
+    try:
+        identifier = session.enter_environment(environment=environment)
+        _settle(session)
+        _assert_succeeded(session)
+        session.exit_environment(identifier=identifier)
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == "enter|TJ|pv\nexit|TJ|pv\n"
+    finally:
+        session.cleanup()
+
+
+def test_a_standalone_environment_entered_without_a_table_uses_the_job_parameters(
+    tmp_path: Path,
+) -> None:
+    """``create_environment`` builds no table, so the session's job parameter
+    values are what the environment sees, on enter and on exit."""
+    out = tmp_path / "out.txt"
+    session = Session(
+        session_id="s",
+        job_parameter_values={"X": {"type": "STRING", "value": "from-session"}},
+        session_root_directory=str(tmp_path),
+    )
+    try:
+        identifier = session.enter_environment(environment=_param_x_environment(out))
+        _settle(session)
+        _assert_succeeded(session)
+        session.exit_environment(identifier=identifier)
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == "enter|from-session\nexit|from-session\n"
+    finally:
+        session.cleanup()

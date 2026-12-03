@@ -1098,6 +1098,44 @@ class TestParametersDict:
         j = create_job(job_template=t, job_parameter_values={})
         assert j.parameters["Frame"].value.item() == 5
 
+    def test_job_parameters_are_in_definition_order(self) -> None:
+        """Since openjd-model 0.18.0 (openjd-rs#639) ``Job.parameters`` lists the
+        job template's parameters in definition order, then the other entries,
+        from environment templates, in byte-wise name order. An environment
+        parameter that the job template also defines keeps the job template's
+        place. Before, the order changed from one ``create_job`` call to the next;
+        v0 gives definition order. 32 calls are enough for a hash order to show."""
+        names = ["Gamma", "Alpha", "Zeta", "Beta", "Mid", "Omega"]
+        t = decode_job_template(
+            template={
+                "specificationVersion": "jobtemplate-2023-09",
+                "name": "T",
+                "parameterDefinitions": [
+                    {"name": n, "type": "STRING", "default": n} for n in names
+                ],
+                "steps": minimal_steps_v2023_09,
+            }
+        )
+        env = decode_environment_template(
+            template={
+                "specificationVersion": "environment-2023-09",
+                "parameterDefinitions": [
+                    {"name": n, "type": "STRING", "default": n}
+                    for n in ["Zulu", "alpha", "Bravo", "Mid"]
+                ],
+                "environment": minimal_environment_2023_09,
+            }
+        )
+        orders = {
+            tuple(
+                create_job(
+                    job_template=t, job_parameter_values={}, environment_templates=[env]
+                ).parameters
+            )
+            for _ in range(32)
+        }
+        assert orders == {(*names, "Bravo", "Zulu", "alpha")}
+
 
 class TestJobTimeFieldExposure:
     """Job-time pyclass field-coverage tests covering the P1 recommendations
@@ -2773,6 +2811,27 @@ class TestSubmittedPathNormalization:
         out = _preprocess_posix([{"name": "P", "type": "PATH"}], {"P": value})
         assert out["P"].value == expected
 
+    def test_a_leading_dot_dot_a_relative_directory_cannot_cancel_is_kept(self) -> None:
+        """Since openjd-model 0.17.0 (openjd-rs#633) a ``..`` that a relative
+        working directory cannot cancel is kept. Before, it was dropped, so
+        ``rel/dir`` + ``../../../x`` gave ``x``. v0 does not normalize, and gives
+        ``rel/dir/../../../x``."""
+        template = decode_job_template(
+            template={
+                "specificationVersion": "jobtemplate-2023-09",
+                "name": "T",
+                "parameterDefinitions": [{"name": "P", "type": "PATH"}],
+                "steps": minimal_steps_v2023_09,
+            }
+        )
+        out = preprocess_job_parameters(
+            job_template=template,
+            job_parameter_values={"P": "../../../x"},
+            job_template_dir=Path("/a/job1"),
+            current_working_dir="rel/dir",
+        )
+        assert out["P"].value == "../x"
+
     def test_list_path_elements_are_joined_and_normalized(self) -> None:
         out = _preprocess_posix(
             [{"name": "Paths", "type": "LIST[PATH]"}],
@@ -3148,3 +3207,73 @@ class TestWhiteSpaceAroundNumericStrings:
     def test_float_keeps_its_spelling(self, tmp_path: Path) -> None:
         defs = [{"name": "F", "type": "FLOAT"}]
         assert _preprocess(defs, {"F": " 1.50 "}, tmp_path) == {"F": "1.50"}
+
+
+class TestLengthLimitsCountCharacters:
+    """Since openjd-model 0.17.0 (openjd-rs#615) ``preprocess_job_parameters`` counts
+    a STRING or PATH ``minLength``/``maxLength`` in characters (Unicode scalar
+    values), as v0 does. Before, it counted UTF-8 bytes, so ``"ééé"`` was refused
+    under ``maxLength: 3`` (``value length 6 exceeds maximum 3``) and ``"éé"`` was
+    accepted under ``minLength: 3``."""
+
+    def test_string_max_length(self, tmp_path: Path) -> None:
+        defs = [{"name": "P", "type": "STRING", "maxLength": 3, "default": "ééé"}]
+        assert _preprocess(defs, {}, tmp_path) == {"P": "ééé"}
+
+    def test_string_min_length(self, tmp_path: Path) -> None:
+        with pytest.raises(DecodeValidationError) as excinfo:
+            _preprocess([{"name": "P", "type": "STRING", "minLength": 3}], {"P": "éé"}, tmp_path)
+        assert str(excinfo.value) == "Parameter 'P': value length 2 is less than minimum 3"
+
+    @_POSIX_ONLY
+    def test_path_max_length(self, tmp_path: Path) -> None:
+        defs = [{"name": "P", "type": "PATH", "maxLength": 3}]
+        assert _preprocess(defs, {"P": "/é/"}, tmp_path) == {"P": "/é/"}
+
+
+class TestTheSmallestInt64InParameters:
+    """Since openjd-model 0.17.0 (openjd-rs#633) ``-9223372036854775808`` (i64::MIN)
+    is a valid integer in a RANGE_EXPR value and default and in a ``range_expr()``
+    argument, as in v0. Before, a value and a ``range_expr()`` argument failed with
+    ``Invalid integer '9223372036854775808'``, and the template with the default
+    failed to decode with ``default '-9223372036854775808' is not a valid range
+    expression.``"""
+
+    _MIN = "-9223372036854775808"
+
+    @pytest.mark.parametrize("value", [_MIN, _MIN + ",9223372036854775807"])
+    def test_a_range_expr_value(self, value: str, tmp_path: Path) -> None:
+        assert _preprocess([{"name": "R", "type": "RANGE_EXPR"}], {"R": value}, tmp_path) == {
+            "R": value
+        }
+
+    def test_a_range_expr_default(self, tmp_path: Path) -> None:
+        defs = [{"name": "R", "type": "RANGE_EXPR", "default": self._MIN}]
+        assert _preprocess(defs, {}, tmp_path) == {"R": self._MIN}
+
+    def test_a_range_expr_call(self) -> None:
+        t = decode_job_template(
+            template={
+                "specificationVersion": "jobtemplate-2023-09",
+                "extensions": ["EXPR"],
+                "name": "T",
+                "steps": [
+                    {
+                        "name": "S",
+                        "script": {
+                            "actions": {
+                                "onRun": {
+                                    "command": "echo",
+                                    "args": ["{{ len(range_expr('" + self._MIN + "')) }}"],
+                                }
+                            }
+                        },
+                    }
+                ],
+            },
+            supported_extensions=["EXPR"],
+        )
+        assert t.steps[0].script is not None
+        on_run = t.steps[0].script.actions.on_run
+        assert on_run.args is not None
+        assert [str(a) for a in on_run.args] == ["{{ len(range_expr('" + self._MIN + "')) }}"]

@@ -169,3 +169,37 @@ def test_message_with_expr_prefix_renders_cleanly_for_rust_error() -> None:
     # Reference shape: headline + "  x = Param.X" + "  " + " " * 6 + "^".
     expected = "Undefined variable: 'Param.X'.\n  x = Param.X\n        ^"
     assert rendered == expected
+
+
+# ── ExprType deeper than 11 levels pickles but does not unpickle ──
+#
+# ``ExprType.__reduce__`` returns ``(ExprType, (str(self),))``, so
+# unpickling parses the type string. Since openjd-expr 0.18.0
+# (openjd-rs#578) a type can be built up to ``MAX_TYPE_DEPTH`` (64)
+# levels deep, but the type-string parser stops at 10 levels of nesting
+# (11 deep). A type 12 to 64 levels deep therefore pickles, and
+# ``pickle.loads`` raises ``ValueError: Type nesting depth exceeded``.
+#
+# Fix path: reduce through the type code and parameter list rather
+# than the string, or raise the parser's nesting bound to match
+# ``MAX_TYPE_DEPTH``.
+
+
+@pytest.mark.xfail(
+    reason=(
+        "ExprType.__reduce__ goes through str(), and the type-string parser stops at "
+        "11 levels, so a 12-deep type pickles but pickle.loads raises ValueError"
+    ),
+    raises=ValueError,
+    strict=True,
+)
+def test_deep_expr_type_round_trips_through_pickle() -> None:
+    import pickle
+
+    from openjd.expr import ExprType
+
+    t = ExprType("int")
+    for _ in range(11):
+        t = ExprType.list(t)
+    # 11 lists around int is 12 levels, well inside MAX_TYPE_DEPTH.
+    assert pickle.loads(pickle.dumps(t)) == t

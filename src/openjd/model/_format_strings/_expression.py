@@ -29,18 +29,24 @@ class InterpolationExpression:
         # Raises: ExpressionError, TokenError
         self._expresion_tree = parse_format_string_expr(expr, context=context)
 
-    def validate_symbol_refs(self, *, symbols: set[str], symbol_types: Any = None) -> None:
+    def validate_symbol_refs(
+        self, *, symbols: set[str], symbol_types: Any = None, template_scope: bool = False
+    ) -> None:
         """Check whether this expression can be evaluated correctly given a set of symbol names.
 
         Args:
             symbols (set[str]): The names of symbols visible to this expression.
             symbol_types: Optional mapping of symbol name -> EXPR type string,
                 enabling type-aware validation when available.
+            template_scope: The expression is in a TEMPLATE-scope field, which
+                is validated with no host context.
 
         Raises:
             ValueError: If the expression cannot be evaluated with the given symbol names
         """
-        self._expresion_tree.validate_symbol_refs(symbols=symbols, symbol_types=symbol_types)
+        self._expresion_tree.validate_symbol_refs(
+            symbols=symbols, symbol_types=symbol_types, template_scope=template_scope
+        )
 
     @property
     def called_functions(self) -> set:

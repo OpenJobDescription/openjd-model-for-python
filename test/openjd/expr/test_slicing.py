@@ -116,6 +116,26 @@ class TestPathSlicing:
             evaluate_expression('path("/a/b/c")[1:3]')
 
 
+class TestScalarSubscript:
+    """Since openjd-expr 0.18.1 (openjd-rs#626) only ``list``, ``string`` and
+    ``range_expr`` can be indexed, and an ``int``, ``float`` or ``bool``
+    receiver raises ``Cannot subscript type <type>``. Before, the message was
+    ``No matching signature for __getitem__(int, int)``."""
+
+    @pytest.mark.parametrize(
+        "expr,type_name,caret",
+        [
+            ("5[0]", "int", "~^~~"),
+            ("1.5[0:1]", "float", "~~~^~~~~"),
+            ("True[0]", "bool", "~~~~^~~"),
+        ],
+    )
+    def test_scalar_cannot_be_subscripted(self, expr: str, type_name: str, caret: str) -> None:
+        with pytest.raises(ExpressionError) as exc_info:
+            evaluate_expression(expr)
+        assert str(exc_info.value) == f"Cannot subscript type {type_name}\n  {expr}\n  {caret}"
+
+
 class TestSlicingWithExpressions:
     """Tests for slicing with expression bounds."""
 

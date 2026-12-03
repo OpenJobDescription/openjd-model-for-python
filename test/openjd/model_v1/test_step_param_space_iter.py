@@ -23,6 +23,7 @@ from openjd.model._v1 import (
     create_job,
     decode_job_template,
 )
+from openjd.model._v1.errors import DecodeValidationError
 from openjd.model._v1.job import (
     StepParameterSpace,
     StepParameterSpaceIterator,
@@ -1118,3 +1119,136 @@ class TestNoncontiguousChunkRendering:
     )
     def test_chunk_renders_in_canonical_form(self, range_values: list[str], expected: str) -> None:
         assert self._frames(range_values, default_task_count=4) == [expected]
+
+
+def _job_step_values(
+    task_parameter_definitions: list[dict[str, Any]],
+    *,
+    combination: Optional[str] = None,
+    extensions: Optional[list[str]] = None,
+) -> list[dict[str, str]]:
+    """Decode a one-step template, create the job and return each yielded
+    task parameter set as ``{name: value}`` text, in iteration order."""
+    space: dict[str, Any] = {"taskParameterDefinitions": task_parameter_definitions}
+    if combination is not None:
+        space["combination"] = combination
+    template: dict[str, Any] = {
+        "specificationVersion": "jobtemplate-2023-09",
+        "name": "T",
+        "steps": [
+            {
+                "name": "S",
+                "parameterSpace": space,
+                "script": {"actions": {"onRun": {"command": "echo"}}},
+            }
+        ],
+    }
+    if extensions:
+        template["extensions"] = extensions
+    t = decode_job_template(template=template, supported_extensions=extensions)
+    step = create_job(job_template=t, job_parameter_values={}).steps[0]
+    return [
+        {name: value.value for name, value in params.items()}
+        for params in StepParameterSpaceIterator(step=step)
+    ]
+
+
+class TestChunkOrderMatchesTheReference:
+    """openjd-model 0.17.0 (openjd-rs#633) orders and sizes chunks as the
+    pure-Python reference does. Before, an adaptive ``CHUNK[INT]`` written
+    first in ``C * P`` iterated outermost (``C 1-2, P 1``, ``C 1-2, P 2``, ...),
+    and static ``NONCONTIGUOUS`` chunking put the leftover values at the end
+    (``1-10`` by 3 gave ``1-3``, ``4-6``, ``7,8``, ``9,10``)."""
+
+    _ADAPTIVE = {
+        "name": "C",
+        "type": "CHUNK[INT]",
+        "range": "1-4",
+        "chunks": {
+            "defaultTaskCount": 2,
+            "targetRuntimeSeconds": 10,
+            "rangeConstraint": "CONTIGUOUS",
+        },
+    }
+    _P = {"name": "P", "type": "INT", "range": [1, 2]}
+
+    @pytest.mark.parametrize(
+        "definitions, combination",
+        [
+            pytest.param([_ADAPTIVE, _P], "C * P", id="chunk written first"),
+            pytest.param([_P, _ADAPTIVE], "P * C", id="control: chunk written last"),
+            pytest.param([_P, _ADAPTIVE], None, id="control: default combination"),
+        ],
+    )
+    def test_an_adaptive_chunk_parameter_iterates_innermost(
+        self, definitions: list[dict[str, Any]], combination: Optional[str]
+    ) -> None:
+        values = _job_step_values(
+            definitions, combination=combination, extensions=["TASK_CHUNKING"]
+        )
+        assert values == [
+            {"P": "1", "C": "1-2"},
+            {"P": "1", "C": "3-4"},
+            {"P": "2", "C": "1-2"},
+            {"P": "2", "C": "3-4"},
+        ]
+
+    @pytest.mark.parametrize(
+        "range_values, expected",
+        [
+            pytest.param("1-10", ["1-3", "4,5", "6-8", "9,10"], id="contiguous values"),
+            pytest.param("1-3,5,7-12", ["1-3", "5,7", "8-10", "11,12"], id="values with gaps"),
+        ],
+    )
+    def test_static_noncontiguous_chunks_spread_the_leftover_values(
+        self, range_values: str, expected: list[str]
+    ) -> None:
+        definition = {
+            "name": "C",
+            "type": "CHUNK[INT]",
+            "range": range_values,
+            "chunks": {"defaultTaskCount": 3, "rangeConstraint": "NONCONTIGUOUS"},
+        }
+        values = _job_step_values([definition], extensions=["TASK_CHUNKING"])
+        assert [v["C"] for v in values] == expected
+
+
+class TestTwoChunkParametersInADirectlyBuiltSpace:
+    """Since openjd-model 0.17.0 (openjd-rs#612) a ``StepParameterSpace`` built
+    directly with two ``CHUNK[INT]`` parameters is refused when an iterator is
+    built over it. Before, it iterated and used only ``A``'s chunk metadata. A template with two
+    is refused at decode, before and after."""
+
+    def test_two_chunk_parameters_are_refused(self) -> None:
+        def chunk() -> dict[str, Any]:
+            return {
+                "type": "CHUNK[INT]",
+                "range": RangeExpr("1-4"),
+                "chunks": {"defaultTaskCount": 2, "rangeConstraint": "CONTIGUOUS"},
+            }
+
+        space = StepParameterSpace(
+            taskParameterDefinitions={"A": chunk(), "B": chunk()}, combination="A * B"
+        )
+        with pytest.raises(DecodeValidationError) as excinfo:
+            StepParameterSpaceIterator(space=space)
+        assert str(excinfo.value) == (
+            "Task parameters 'A' and 'B' are both CHUNK[INT]: "
+            "only one CHUNK[INT] parameter is allowed per step."
+        )
+
+
+class TestTheSmallestInt64:
+    """Since openjd-model 0.17.0 (openjd-rs#633) ``-9223372036854775808`` (i64::MIN)
+    is accepted in an INT range, as v0 accepts it. Before, it was ``INT parameter
+    'T' range expression error: Invalid integer '9223372036854775808' in ...``."""
+
+    def test_an_int_range_starting_at_the_smallest_int64(self) -> None:
+        values = _job_step_values(
+            [{"name": "T", "type": "INT", "range": "-9223372036854775808--9223372036854775806"}]
+        )
+        assert values == [
+            {"T": "-9223372036854775808"},
+            {"T": "-9223372036854775807"},
+            {"T": "-9223372036854775806"},
+        ]

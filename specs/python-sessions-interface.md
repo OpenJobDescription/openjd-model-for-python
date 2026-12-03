@@ -223,7 +223,14 @@ Once the crate accepts a call, the method returns when its action is
 `action_status` describes that action. A `cancel_action` made as soon as
 it returns reaches the action, unless the action has already ended, as
 one that fails before its subprocess starts can: then it raises the
-crate's `InvalidState`. A zero `time_limit` terminates at once. A second
+crate's `InvalidState`. `cancel_action` uses the action's own cancel
+method: a TERMINATE action, or one with no `cancelation`, is killed at
+once, and a NOTIFY_THEN_TERMINATE action is notified and killed after
+its declared period, capped at `time_limit`, so a zero `time_limit`
+terminates at once (openjd-rs#563 in openjd-sessions 0.11.1, #575 in 0.12.0). A
+cross-user session sends the grace in whole seconds, truncated, so a
+grace under 1 s kills at once without the notify signal. The tests run
+same-user only and don't exercise the cross-user part. A second
 `cancel_action` while the session is `CANCELING` raises the crate's
 `InvalidState`; the pure-Python reference accepts it and shortens the
 remaining grace period to at most its `time_limit`, which the crate
@@ -261,11 +268,41 @@ pure-Python reference (openjd-rs#532). An environment whose enter fails
 this way still counts as entered, and one whose exit fails this way
 counts as exited. When `exit_environment` can't build its symbol table
 from `resolved_symtab`, it runs `onExit` with the table the environment
-was entered with (openjd-rs#536). White space around a number in an INT
-or FLOAT job or task parameter value is ignored, so `" 7 "` is `7` and
-`" 1.50 "` is `1.50` (openjd-rs#530). On Windows, `cleanup` retries
-removing a session directory that is still in use, for up to about 31 s,
-with the GIL released (openjd-rs#485).
+was entered with (openjd-rs#536).
+
+`exit_environment` with no `resolved_symtab` resolves `onExit` against
+the table the environment was entered with: the `enter_environment`
+argument, else the environment's own table, else one built from the job
+parameter values (openjd-rs#632 in openjd-sessions 0.12.0). Before, it
+always built one from the job parameter values. An `Environment` from
+`create_job` has its own table, and `enter_environment` with no
+`resolved_symtab` resolves against it, so `Job.Name` works in its
+`variables`, `onEnter` and `onExit`. An `Environment` from
+`create_environment` has none, so it resolves against the job parameter
+values.
+
+A CHUNK[INT] task value must be a `RangeExpr` or a string in
+range-expression form. The session binds `Task.Param.<name>` and
+`Task.RawParam.<name>` to that range, written in canonical form except
+that `<N>-<M>` is kept, so `"6,5"` is `5,6` and `Task.Param.X[1]` and
+`max(Task.Param.X)` work. Any other value, such as `5`, `[1, 2]` or
+`"abc"`, fails the task (openjd-rs#638 in openjd-sessions 0.12.1). A
+PATH task value given as a path `ExprValue` binds
+`Task.RawParam.<name>` as a string; the same value for a job parameter
+still binds `RawParam.<name>` as a path (a strict xfail in
+`test/openjd/sessions/test_known_gaps.py`). A PATH value must be a
+string or a path, and a LIST[PATH] value a list of them. Any other value
+fails the action with `Failed to coerce parameter '<symbol>': Cannot
+coerce <type> to path`, except that a list for a PATH task parameter
+fails with `Failed to coerce parameter 'Task.RawParam.<name>': Cannot
+coerce list[string] to string` (openjd-rs#639 in openjd-sessions
+0.12.1). Before, the action ran with an empty path or the value's text.
+
+White space around a number in an INT or FLOAT job or task parameter
+value is ignored, so `" 7 "` is `7` and `" 1.50 "` is `1.50`
+(openjd-rs#530). On Windows, `cleanup` retries removing a session
+directory that is still in use, for up to about 31 s, with the GIL
+released (openjd-rs#485).
 
 ### SessionUser (stays in Python, passed to Rust)
 
@@ -287,6 +324,11 @@ class WindowsSessionUser:
 `WindowsSessionUser` raises `RuntimeError("Could not determine the
 process user: ...")` if it can't look up the process user, as the
 pure-Python reference's `get_process_user()` raises.
+
+A cross-user `Session` raises when it can't resolve the group of its
+`user`, or can't give the session directory that group, and never widens
+the directory's mode (openjd-rs#603 in openjd-sessions 0.12.0). The
+tests run same-user only and don't exercise this.
 
 ### Callback interface
 

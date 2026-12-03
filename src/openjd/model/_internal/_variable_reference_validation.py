@@ -558,7 +558,9 @@ def _check_format_string(
         if expr.expression:
             try:
                 expr.expression.validate_symbol_refs(
-                    symbols=scoped_symbols, symbol_types=symbol_types
+                    symbols=scoped_symbols,
+                    symbol_types=symbol_types,
+                    template_scope=current_scope == ResolutionScope.TEMPLATE,
                 )
             except ValueError as exc:
                 errors.append(
@@ -700,7 +702,11 @@ def _validate_let_bindings(
             accumulated.add(name)
             continue
         try:
-            node.validate_symbol_refs(symbols=accumulated, symbol_types=accumulated_types or None)
+            node.validate_symbol_refs(
+                symbols=accumulated,
+                symbol_types=accumulated_types or None,
+                template_scope=current_scope == ResolutionScope.TEMPLATE,
+            )
         except ValueError as exc:
             errors.append(
                 InitErrorDetails(
