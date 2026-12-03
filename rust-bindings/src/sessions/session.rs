@@ -26,9 +26,15 @@ use crate::model::job::PyStepScript;
 
 use super::session_user::{PyPosixSessionUser, PyWindowsSessionUser};
 
-fn extract_job_parameter_values(py_dict: &Bound<'_, PyDict>) -> PyResult<JobParameterValues> {
+/// Read a `job_parameter_values` dict. It iterates over a snapshot, because
+/// reading a value can run user code (`getattr`, a dict subclass) that
+/// changes the dict, and PyO3's live dict iterator panics on a size change.
+pub(crate) fn extract_job_parameter_values(
+    py_dict: &Bound<'_, PyDict>,
+) -> PyResult<JobParameterValues> {
     let mut result = JobParameterValues::new();
-    for (key, val) in py_dict.iter() {
+    for item in py_dict.items().iter() {
+        let (key, val): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let name: String = key.extract()?;
         // Direct passthrough when the Python caller already has a
         // typed ``JobParameterValue`` pyclass — unwrap to the
@@ -70,7 +76,9 @@ fn extract_path_mapping_rules(
 
 fn extract_task_parameter_values(py_dict: &Bound<'_, PyDict>) -> PyResult<TaskParameterSet> {
     let mut result = TaskParameterSet::new();
-    for (key, val) in py_dict.iter() {
+    // A snapshot, as in `extract_job_parameter_values`.
+    for item in py_dict.items().iter() {
+        let (key, val): (Bound<'_, PyAny>, Bound<'_, PyAny>) = item.extract()?;
         let name: String = key.extract()?;
         // Direct passthrough when the Python caller already has a
         // typed ``TaskParameterValue`` pyclass — unwrap to the

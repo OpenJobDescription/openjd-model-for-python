@@ -1203,7 +1203,8 @@ present `null`. Any other type raises `TypeError`. An absent field is `None`
 in the getter, never `ExprField(None)`. An `int` is read as decoding reads a
 template number: a signed 64-bit value is an `int` field, one from 2^63 to
 2^64 - 1 raises `OverflowError`, and any other is read as the nearest float
-(`ExprField(2**64).kind == "float"`).
+(`ExprField(2**64).kind == "float"`). An int too large for any float, such
+as `10**400`, raises `OverflowError`.
 
 ```python
 f = env.enable_if
@@ -2030,7 +2031,19 @@ environment) to the job it's about to run.
 from openjd._openjd_rs import create_environment
 
 env = create_environment(env_template)  # template-time → job-time
+env = create_environment(env_template, job_parameter_values=values)
 ```
+
+Without `job_parameter_values`, the `Environment` has no table of its own,
+and a `Session` resolves it against the session's job parameter values.
+With them (the `dict` `preprocess_job_parameters` returns, or any form
+`Session(job_parameter_values=...)` takes), it gets the filtered table that
+`create_job` gives a Job Environment and `openjd run` gives an Environment
+Template. A wrap hook (RFC 0008) reads its own `Param.*` from that table, so
+an Environment Template with wrap hooks that wraps a Job Environment from
+`create_job` needs it. Since openjd-sessions 0.12.0 (openjd-rs#632), the Job
+Environment is entered with its own table, and the hook no longer sees the
+session's job parameter values.
 
 ### `_openjd_rs.deserialize_step`
 
