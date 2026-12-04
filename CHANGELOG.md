@@ -1,3 +1,26 @@
+## 0.15.0 (2026-12-03)
+
+
+### BREAKING CHANGES
+* Python 3.10 or later is required (#389) ([`2d8246e`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/2d8246e179deec0031c1374ef6f6aaffe370e02b))
+* A path mapping rule whose source path is not absolute raises `ValueError` when applied (`SessionError` in a `Session`), and a path longer than 32,768 bytes matches no rule (#390) ([`32fbcb2`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/32fbcb259d3ed0ca4fccf49c54c8f50ab2998d5b))
+* `Session.enter_environment`, `exit_environment`, `run_task` and `run_subprocess` raise `SessionError` for a call the crate refuses, instead of returning (#390) ([`5e56e0e`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5e56e0ecf1c3cb4b975e57331a9056d542365a23))
+* v1 refuses a subscript of an unresolved path, int, float or bool, a number or boolean in a format-string field, and an empty description (#397) ([`e158e1f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/e158e1fb8549a8b96dec0e8f72be743a447ee958))
+* v0 refuses a host-context function such as `apply_path_mapping` in a TEMPLATE-scope let binding (#397) ([`3c127cd`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/3c127cd9e1774c2743356a3ff57083af1aeef49e))
+* `round(x, n)` returns an `int` for `n <= 0` (#397) ([`e158e1f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/e158e1fb8549a8b96dec0e8f72be743a447ee958))
+
+### Features
+* Bump the openjd-rs crates: openjd-expr 0.18.1, openjd-model 0.18.0, openjd-sessions 0.12.1 (#390, #397) ([`5c14183`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5c14183d1193f3ba88c4ea8aab4e35f31c4b84af))
+* `create_environment` takes an optional `job_parameter_values`, so a wrap hook in an Environment Template can read its own parameters (#397) ([`376d71f`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/376d71f182d3302a5c0f6efc5f6f7e8f0060534f))
+
+### Bug Fixes
+* Cancel straight after an action starts (#390) ([`5a87f2b`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/5a87f2b74683eebd2c0ec53dda59190b95126c08))
+* Pickle parameter definitions (#397) ([`8b7a4e8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/8b7a4e826812bb6f01bd68521550c8069cbf72de))
+* Check a v0 TEMPLATE-scope expression that reads a let name (#397) ([`bc2a8eb`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/bc2a8eb5ad1727e2edc59ef5d088bf7fedfc6af1))
+* forward Rust session log tags to Python log records (#384) ([`ae39080`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/ae39080ebfd071a8cd12f2ec80f3898459523a74))
+* update tokio to 1.53.3 for RUSTSEC-2026-0386 (#389) ([`2d8246e`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/2d8246e179deec0031c1374ef6f6aaffe370e02b))
+
+
 ## 0.14.0 (2026-10-15)
 
 
