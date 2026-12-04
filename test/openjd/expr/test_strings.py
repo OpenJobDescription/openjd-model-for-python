@@ -655,8 +655,8 @@ class TestReprPwshComprehensive:
 class TestReprPwshWindowsValidation:
     """Validate repr_pwsh output by running PowerShell subprocess on Windows."""
 
-    @staticmethod
     @pytest.fixture(scope="class", autouse=True)
+    @staticmethod
     def _warm_powershell() -> None:
         # The first PowerShell launch on a fresh Windows runner can exceed the
         # per-call timeout. Pay that once here, with a deadline sized for it.
