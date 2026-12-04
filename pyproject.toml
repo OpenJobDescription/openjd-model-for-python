@@ -124,6 +124,10 @@ ignore_errors = true
 line-length = 100
 
 [tool.ruff.lint]
+# Ruff 0.16 grew its default rule set from 59 rules to 413. Select the
+# pre-0.16 default set explicitly so a ruff upgrade does not change which
+# rules this project enforces. Adopting more rules is a separate decision.
+select = ["E4", "E7", "E9", "F"]
 ignore = [
   "E501",
   # Double Check if this should be fixed
