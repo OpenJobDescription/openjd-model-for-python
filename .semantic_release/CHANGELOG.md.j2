@@ -1,10 +1,20 @@
 {% for version, release in context.history.released.items() %}
 ## {{ version.as_tag() }} ({{ release.tagged_date.strftime("%Y-%m-%d") }})
 
-    {% if "breaking" in release["elements"] %}
+    {% set breaking = namespace(commits=[]) %}
+    {% for section, commits in release["elements"].items() %}
+        {% for commit in commits %}
+            {% if commit.breaking_descriptions and commit not in breaking.commits %}
+                {% set breaking.commits = breaking.commits + [commit] %}
+            {% endif %}
+        {% endfor %}
+    {% endfor %}
+    {% if breaking.commits %}
 ### BREAKING CHANGES
-        {% for commit in release["elements"]["breaking"] %}
-* {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ commit.commit.summary[commit.commit.summary.find(": ")+1:].strip() }} ([`{{ commit.short_hash }}`]({{ commit.commit.hexsha | commit_hash_url }}))
+        {% for commit in breaking.commits %}
+            {% for description in commit.breaking_descriptions %}
+* {% if commit.scope %}**{{ commit.scope }}**: {% endif %}{{ description | replace("\n", " ") | trim }} ([`{{ commit.short_hash }}`]({{ commit.commit.hexsha | commit_hash_url }}))
+            {% endfor %}
         {% endfor %}
     {% endif %}
 
