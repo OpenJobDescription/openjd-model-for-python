@@ -69,8 +69,8 @@ class TestPreprocessJobParameters_2023_09:  # noqa: N801
     template_dir: Path
     current_working_dir: Path
 
-    @staticmethod
     @pytest.fixture(scope="class", autouse=True)
+    @staticmethod
     def fake_template_dir_and_cwd():
         """Creates two temporary directories for the test to use as the template dir and cwd, respectively."""
         with tempfile.TemporaryDirectory() as tmpdir:
