@@ -34,6 +34,8 @@ from __future__ import annotations
 
 
 import sys
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -172,3 +174,26 @@ def test_a_whole_field_string_range_expression_is_checked_at_decode() -> None:
     except ValueError:
         return
     raise AssertionError("decoded a range that reads an undefined variable")
+
+
+@pytest.mark.xfail(
+    strict=True, reason="v1 refuses an empty Python list for a LIST parameter; v0 accepts it"
+)
+def test_v1_accepts_an_empty_list_value() -> None:
+    from openjd.model._v1 import decode_job_template, preprocess_job_parameters
+
+    doc = {
+        "specificationVersion": "jobtemplate-2023-09",
+        "extensions": ["EXPR"],
+        "name": "J",
+        "parameterDefinitions": [{"name": "L", "type": "LIST[STRING]"}],
+        "steps": [{"name": "S", "script": {"actions": {"onRun": {"command": "echo"}}}}],
+    }
+    t = decode_job_template(doc, supported_extensions=["EXPR"])
+    values = preprocess_job_parameters(
+        job_template=t,
+        job_parameter_values={"L": []},
+        job_template_dir=Path(tempfile.gettempdir()),
+        current_working_dir=Path(tempfile.gettempdir()),
+    )
+    assert str(values["L"].value) == "[]"

@@ -30,6 +30,7 @@ import enum
 import json
 import math
 import re
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -46,6 +47,11 @@ MISSING = "<missing>"
 
 STAGES = ("decode", "preprocess", "create_job", "iterate", "ok")
 
+# The template and working directory of a case that has no file, and the
+# base of the PATH values the harness picks. v1 requires an absolute path of
+# the host ("/tmp" has no drive letter on Windows); the directory need not exist.
+HOST_DIR = Path(tempfile.gettempdir()) / "openjd-differential"
+
 
 @dataclass
 class Case:
@@ -55,7 +61,7 @@ class Case:
     template: Any
     environments: list[Any] = field(default_factory=list)
     parameters: Optional[dict[str, Any]] = None
-    template_dir: Path = Path("/")
+    template_dir: Path = HOST_DIR
     kind: str = "job"  # "job" or "environment"
     # What the corpus file says should happen: "accept", "reject" (a template
     # that must fail validation), "reject-any" (a job test that must fail at
@@ -466,7 +472,7 @@ def compare(case: Case) -> Comparison:
 
 _LIST_VALUES: dict[str, Any] = {
     "LIST[STRING]": ["x"],
-    "LIST[PATH]": ["/tmp/openjd-differential/value"],
+    "LIST[PATH]": [str(HOST_DIR / "value")],
     "LIST[INT]": [1],
     "LIST[FLOAT]": [1.5],
     "LIST[BOOL]": [True],
@@ -501,7 +507,7 @@ def synth_values(doc: Any) -> dict[str, Any]:
             n = min_length if isinstance(min_length, int) else 1
             out[p["name"]] = "x" * max(n, 1)
         elif kind == "PATH":
-            out[p["name"]] = "/tmp/openjd-differential/value"
+            out[p["name"]] = str(HOST_DIR / "value")
         elif kind == "BOOL":
             out[p["name"]] = True
         elif kind == "RANGE_EXPR":

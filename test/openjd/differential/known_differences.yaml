@@ -51,7 +51,8 @@ classes:
     evidence: not a model error type; v1 reports the element at create_job
     match:
       - stage: "iterate>create_job"
-      - stage: "iterate>ok"
+        v0: "^invalid literal for int\\(\\) with base 10: "
+        v1: "is not an integer"
 
   v1-earlier-expression-errors:
     title: v1 rejects at create_job a resolved range or expression that v0 accepts until run time
@@ -62,14 +63,14 @@ classes:
         case: "*.invalid.test.yaml"
 
   range-order:
-    title: a descending or negative-step range; v0 keeps written order, v1 increasing order
+    title: a negative-step or descending range; v0 keeps written order, v1 increasing order (inside a product or an association too)
     wrong: v0
     evidence: >-
       Template Schemas 3.4.1: "combined to form a list of values in increasing order".
       The conformance file base/jobs/3.4.1--descending-range-negative-step lists 10..1,
       but the runner checks containment only, so order is not tested.
     match:
-      - kind: task-order
+      - cause: reversed-range
 
   float-integer-spelling:
     title: a FLOAT written as an integer; v0 keeps "2", v1 writes "2.0"
@@ -83,17 +84,6 @@ classes:
     wrong: spec
     match:
       - v0: "E\\+"
-
-  # The next 2 classes come before range-expr-spelling: its patterns match any
-  # two range texts, plain integers too, and the first class that matches wins.
-  noncontiguous-chunk-split:
-    title: a NONCONTIGUOUS CHUNK[INT]; v0 and v1 give the leftover values to other chunks (10 values at 3 - v0 3,2,3,2, v1 3,3,2,2)
-    wrong: spec
-    evidence: Template Schemas 3.4.1.5 sets the chunk size and form but not which chunks take the leftover values
-    match:
-      - kind: value
-        task_param: '"rangeConstraint": "NONCONTIGUOUS"'
-        values: differ
 
   int-2^63:
     title: an INT value of 2^63; v0 keeps 9223372036854775808, v1 clamps it to 9223372036854775807
@@ -109,14 +99,17 @@ classes:
       - stage: "decode>create_job"
         template: "(?<![-0-9])9223372036854775808"
         v0: "default: Value larger than maxValue"
+      - stage: "decode>preprocess"
+        template: "(?<![-0-9])9223372036854775808"
+        v0: "default: Value larger than maxValue"
 
   range-expr-spelling:
     title: a RANGE_EXPR value or chunk; v0 keeps the written form, v1 a canonical form
     wrong: spec
     evidence: Template Schemas 3.4.1 says the written form is not part of the value, but it reaches {{Param.X}}
     match:
-      - v0: "^[-0-9,: ]+$"
-        v1: "^[-0-9,: ]+$"
+      - type: "^(RANGE_EXPR|CHUNK\\[INT\\])$"
+        values: same
 
   v0-env-template-parameters:
     title: v0 Job.parameters omits a parameter that only an environment template defines
@@ -138,13 +131,6 @@ classes:
     evidence: conformance EXPR/jobs/expr2.3.* expect success; openjd-rs main CLI passes them
     match:
       - case: "*/expr2.3.*uri-*"
-
-  v1-binding-lag-command-length:
-    title: the published crate the bindings pin caps an action command at 1024 characters
-    wrong: v1
-    evidence: conformance EXPR/jobs/5.1--command-4096-characters expects success; openjd-rs main CLI passes it
-    match:
-      - case: "*/5.1--command-4096-characters.test.yaml"
 
   negative-zero:
     title: a FLOAT -0; v0 keeps "-0.0", v1 writes "0.0"
@@ -172,10 +158,10 @@ classes:
     match:
       - v1: "The default value of PATH parameter .* references a path outside of the template directory"
 
-  v1-binding-lag-utf8-length:
-    title: the published crate the bindings pin counts STRING minLength/maxLength in UTF-8 bytes
-    wrong: v1
-    evidence: Template Schemas 2.1 counts characters; "😀" with maxLength 1 is refused as length 4
+  v0-host-requirements-format-strings:
+    title: v0 refuses at decode an allOf of format strings for a standard capability; v1 checks the resolved values at create_job
+    wrong: v0
+    evidence: conformance EXPR/jobs/3.3.2.1--allof-format-strings-resolve-to-one expects success
     match:
-      - v1: "^Parameter '[^']+': value length [0-9]+ exceeds maximum [0-9]+"
-
+      - case: "*/3.3.2.1--allof-format-strings-*"
+        v0: "Standard capability [^ ]+ cannot have multiple values at once"

@@ -17,10 +17,9 @@ its seed: ``python scripts/run_differential.py --generated N --seed S``.
 from __future__ import annotations
 
 import random
-from pathlib import Path
 from typing import Any, Iterator
 
-from ._harness import Case
+from ._harness import HOST_DIR, Case
 
 INT_SPELLINGS: list[Any] = [
     0,
@@ -214,5 +213,5 @@ def cases(n: int, seed: int) -> Iterator[Case]:
         yield Case(
             name=f"generated/{case_seed}",
             template=template(random.Random(case_seed)),
-            template_dir=Path("/tmp/openjd-differential"),
+            template_dir=HOST_DIR,
         )

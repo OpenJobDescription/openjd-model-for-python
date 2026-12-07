@@ -37,12 +37,17 @@ matchers for the class.
 - A class that no case shows any more is stale, and the tests fail.
 - `test_a_planted_change_in_v1_is_caught` drops one task from each v1 step
   and checks that the differential reports it.
+- The matcher tests build comparisons by hand and check that a class matches
+  only its own cause: for example, `range-order` does not absorb a reordered
+  ascending range or product, and `range-expr-spelling` does not absorb two
+  integer texts that list other integers.
 
 ## Running
 
 ```bash
-# The tests. The Hypothesis seed search is opt-in with -m fuzz.
+# The tests, the generated set and the Hypothesis seed search included.
 hatch run test-subset test/openjd/differential
+# Only the Hypothesis seed search.
 pytest test/openjd/differential -m fuzz --no-cov
 
 # A report, grouped by class. Exit status 1 if there is a NEW difference.
