@@ -2759,7 +2759,7 @@ limitations under the License.
 ** serde; version 1.0.229 -- https://crates.io/crates/serde
 ** serde_core; version 1.0.229 -- https://crates.io/crates/serde_core
 ** serde_derive; version 1.0.229 -- https://crates.io/crates/serde_derive
-** serde_json; version 1.0.151 -- https://crates.io/crates/serde_json
+** serde_json; version 1.0.157 -- https://crates.io/crates/serde_json
 ** serde_path_to_error; version 0.1.20 -- https://crates.io/crates/serde_path_to_error
 ** shlex; version 2.0.1 -- https://crates.io/crates/shlex
 ** siphasher; version 1.0.3 -- https://crates.io/crates/siphasher
