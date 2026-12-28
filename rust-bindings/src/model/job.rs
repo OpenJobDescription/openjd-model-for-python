@@ -97,7 +97,7 @@ impl PyJob {
     /// Template's own. ``None`` when no Environment Template is attached, so
     /// don't zip it with ``job_environments`` directly: to visit the Job
     /// Environments a Step enters with their documents, iterate
-    /// ``entered_job_environments(step)``.
+    /// ``entered_job_environments(step=step)``.
     #[getter]
     fn job_environment_documents(&self) -> Option<Vec<PyDocument>> {
         self.inner.job_environment_documents.as_ref().map(|docs| {
@@ -117,6 +117,7 @@ impl PyJob {
     /// written: a Step from ``deserialize_step`` is not checked against
     /// ``job_environments``, for order, repeats or names. The Step's own
     /// ``step_environments`` are entered after these and are not listed.
+    #[pyo3(signature = (*, step))]
     fn entered_job_environments(&self, step: &PyStep) -> Vec<PyEnvironmentRef> {
         self.inner
             .entered_job_environments(&step.inner)
@@ -293,7 +294,7 @@ impl PyStep {
     /// Environment name is unique only within its document. ``document`` must
     /// equal the one job creation recorded, ``index`` and ``label`` included:
     /// take it from ``Job.job_environment_documents``,
-    /// ``Job.entered_job_environments(step)`` or ``StepEnvironmentStatus.document``
+    /// ``Job.entered_job_environments(step=step)`` or ``StepEnvironmentStatus.document``
     /// rather than building one. True for any document and name when
     /// ``environment_statuses`` is ``None``, since a Step then enters every
     /// Environment of the Job; otherwise whether the Step has an ``ENTERED``

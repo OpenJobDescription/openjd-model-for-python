@@ -1642,10 +1642,10 @@ class Job:
         Template's own. ``None`` when no Environment Template is attached, so
         don't zip it with ``job_environments`` directly: to visit the Job
         Environments a Step enters with their documents, iterate
-        ``entered_job_environments(step)``.
+        ``entered_job_environments(step=step)``.
         """
 
-    def entered_job_environments(self, step: Step) -> builtins.list[EnvironmentRef]:
+    def entered_job_environments(self, *, step: Step) -> builtins.list[EnvironmentRef]:
         r"""
         ENV_PARAMS: the Job Environments (the attached Environments, then the
         ``jobEnvironments`` entries) that ``step``, one of this Job's
@@ -3049,7 +3049,7 @@ class Step:
         Environment name is unique only within its document. ``document`` must
         equal the one job creation recorded, ``index`` and ``label`` included:
         take it from ``Job.job_environment_documents``,
-        ``Job.entered_job_environments(step)`` or ``StepEnvironmentStatus.document``
+        ``Job.entered_job_environments(step=step)`` or ``StepEnvironmentStatus.document``
         rather than building one. True for any document and name when
         ``environment_statuses`` is ``None``, since a Step then enters every
         Environment of the Job; otherwise whether the Step has an ``ENTERED``

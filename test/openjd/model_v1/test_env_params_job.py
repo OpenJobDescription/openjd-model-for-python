@@ -145,16 +145,16 @@ class TestCreateJob:
             ],
         )
         a, b, c = job.steps
-        assert job.entered_job_environments(a) == [
+        assert job.entered_job_environments(step=a) == [
             EnvironmentRef(document=_JT, environment="Lic"),
             EnvironmentRef(document=_JT, environment="Cache"),
         ]
-        assert job.entered_job_environments(b) == [
+        assert job.entered_job_environments(step=b) == [
             EnvironmentRef(document=_CONDA, environment="Conda"),
             EnvironmentRef(document=_JT, environment="Lic"),
             EnvironmentRef(document=_JT, environment="Cache"),
         ]
-        assert job.entered_job_environments(c) == []
+        assert job.entered_job_environments(step=c) == []
         assert c.environment_statuses is not None
         assert _rows(c.environment_statuses) == [
             (_JT, "Cache", EnvironmentScope.JOB, EnvironmentStatus.DECLINED)
@@ -173,7 +173,9 @@ class TestCreateJob:
             (_JT, "Lic", EnvironmentScope.JOB, EnvironmentStatus.ENTERED),
             (_JT, "Cache", EnvironmentScope.JOB, EnvironmentStatus.DISABLED),
         ]
-        assert job.entered_job_environments(a) == [EnvironmentRef(document=_JT, environment="Lic")]
+        assert job.entered_job_environments(step=a) == [
+            EnvironmentRef(document=_JT, environment="Lic")
+        ]
 
     def test_each_step_carries_its_effective_values(self) -> None:
         job = create_job(
@@ -248,7 +250,9 @@ class TestCreateJob:
         assert step.environment_parameters is None
         assert step.discarded_host_requirements == []
         assert step.enters_job_environment(document=_JT, environment="Anything") is True
-        assert job.entered_job_environments(step) == [EnvironmentRef(document=_JT, environment="E")]
+        assert job.entered_job_environments(step=step) == [
+            EnvironmentRef(document=_JT, environment="E")
+        ]
 
     def test_a_host_requirement_that_resolves_to_nothing_is_discarded(self) -> None:
         template = copy.deepcopy(_JOB_TEMPLATE)
@@ -381,7 +385,7 @@ class TestStatuses:
             "StepEnvironmentStatuses(environments=3, optional_entries_not_found=0)"
         )
         # A Step Environment's row does not make it a Job Environment.
-        assert job.entered_job_environments(step) == [
+        assert job.entered_job_environments(step=step) == [
             EnvironmentRef(document=_JT, environment="G1")
         ]
         assert step.enters_job_environment(document=_JT, environment="SE") is False
@@ -444,7 +448,7 @@ class TestStatuses:
                 },
             }
         )
-        assert job.entered_job_environments(step) == [
+        assert job.entered_job_environments(step=step) == [
             EnvironmentRef(document=_JT, environment=name) for name in ["B", "A", "B", "Nope"]
         ]
         assert step.enters_job_environment(document=_JT, environment="Nope") is True
@@ -845,6 +849,19 @@ class TestJobSideTypes:
             Document.environment_template(0, "a.yaml")  # type: ignore[misc]
         assert str(excinfo.value) == (
             "Document.environment_template() takes 0 positional arguments but 2 were given"
+        )
+
+    def test_entered_job_environments_is_keyword_only(self) -> None:
+        job = create_job(job_template=_job_template(), job_parameter_values={})
+        with pytest.raises(TypeError) as excinfo:
+            job.entered_job_environments(job.steps[0])  # type: ignore[misc]
+        assert str(excinfo.value) == (
+            "Job.entered_job_environments() takes 0 positional arguments but 1 was given"
+        )
+        with pytest.raises(TypeError) as excinfo:
+            job.entered_job_environments()  # type: ignore[call-arg]
+        assert str(excinfo.value) == (
+            "Job.entered_job_environments() missing 1 required keyword argument: 'step'"
         )
 
     def test_environment_parameter_values_from_bad_json(self) -> None:

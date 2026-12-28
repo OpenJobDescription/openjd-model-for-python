@@ -790,8 +790,8 @@ job.parameters              # dict[str, JobParameter]
 job.job_environments        # Optional[list[Environment]]
 job.jobEnvironments         # same (camelCase alias)
 # ENV_PARAMS:
-job.job_environment_documents       # Optional[list[Document]], index for index
-job.entered_job_environments(step)  # list[EnvironmentRef]
+job.job_environment_documents          # Optional[list[Document]], index for index
+job.entered_job_environments(*, step)  # list[EnvironmentRef]
 ```
 
 `job_environment_documents` names the document of each `job_environments`
@@ -1144,9 +1144,10 @@ openjd-model's `job::Document`, with the second's fields `index` and `label`
 (`JobTemplate`, the label, else `EnvironmentTemplate[i]`). Two documents are
 equal only when kind, `index` and `label` all are, so pass the lookups a
 document job creation recorded (`job.job_environment_documents`,
-`job.entered_job_environments(step)`, `StepEnvironmentStatus.document`) rather
-than building an Environment Template's: `Document.environment_template(index=0)`
-without its label finds nothing. `Document.job_template()` is safe to build.
+`job.entered_job_environments(step=step)`, `StepEnvironmentStatus.document`)
+rather than building an Environment Template's:
+`Document.environment_template(index=0)` without its label finds nothing.
+`Document.job_template()` is safe to build.
 The two lookups read the Step's own rows and values, not the Job:
 `environment_parameters_for` gives `None` for a document and name the Step has
 no values for, and `enters_job_environment` is `True` only for one with an
