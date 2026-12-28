@@ -57,6 +57,15 @@ behavior is in question:
 
 ## Core Concepts
 
+The quality bar this evaluation applies is defined in
+[`docs/dev/quality-criteria.md`](../../docs/dev/quality-criteria.md), which
+the [`implement-change`](../implement-change/SKILL.md) skill applies to each
+change. The Five Alignment Criteria, the Isolation Requirement and the
+PyO3-Specific Concerns below summarize its criteria Q1, Q2, Q7, Q18, Q19 and
+Q20; where a summary and that file disagree, that file wins. Each finding in
+the report cites the ID of the criterion it falls under, and carries the
+label, severity and evidence that file defines.
+
 ### Four Artifacts
 
 Every binding component has four complementary artifacts that **MUST** be reviewed together:

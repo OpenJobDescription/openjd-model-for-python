@@ -4,6 +4,7 @@ This documentation provides guidance on developer workflows for working with the
 
 Table of Contents:
 * [Development Environment Setup](#development-environment-setup)
+* [Every Change Uses the implement-change Skill](#every-change-uses-the-implement-change-skill)
 * [The Development Loop](#the-development-loop)
 * [Testing](#testing)
    * [Writing tests](#writing-tests)
@@ -22,6 +23,17 @@ To develop the Python code in this repository you will need:
 
 You can develop on a Linux, MacOs, or Windows workstation, but you will find that some of the support scripting is specific to
 Linux workstations.
+
+## Every Change Uses the implement-change Skill
+
+Every change, whatever its size, goes through the
+[`implement-change`](skills/implement-change/SKILL.md) skill: implement, run the
+gates, have an independent auditor check the change against
+[`docs/dev/quality-criteria.md`](docs/dev/quality-criteria.md), fix what the audit
+confirms, and repeat until it comes back clean. The rest of this document
+describes the tools and conventions each change uses. That skill is *how* each
+change is made and checked, and [AGENTS.md](AGENTS.md) gives the details of the
+binding components it checks.
 
 ## The Development Loop
 
@@ -52,7 +64,9 @@ If you are not sure about how to approach development for this package, then we 
    cause before you get too far into your implementation.
 
 Once you are satisfied with your code, and all relevant tests pass, then run `hatch run fmt` to fix up the formatting of
-your code and post your pull request.
+your code. Commit, then let the `implement-change` audit loop run to a clean round. The skill's gate step (step 4)
+lists the full set of checks, and the skill commits each implement and fix stage separately. The branch is ready to
+push, and its pull request to post, once a round comes back clean.
 
 Note: Hatch uses [environments](https://hatch.pypa.io/1.12/environment/) to isolate the Python development workspace
 for this package from your system or virtual environment Python. If your build/test run is not making sense, then
