@@ -366,16 +366,22 @@ class TestStatuses:
         assert statuses is not None
         g1, g2, se = statuses.environments
         assert [repr(r) for r in statuses.environments] == [
-            'StepEnvironmentStatus(document=Document.job_template(), environment="G1", '
-            'scope=EnvironmentScope.JOB, status=EnvironmentStatus.ENTERED, exclusive_group="g", '
-            "superseded_by=None)",
-            'StepEnvironmentStatus(document=Document.job_template(), environment="G2", '
-            "scope=EnvironmentScope.JOB, status=EnvironmentStatus.SUPERSEDED, "
-            'exclusive_group="g", superseded_by=SupersedingEnvironment('
-            'document=Document.job_template(), environment="G1", scope=EnvironmentScope.JOB))',
-            'StepEnvironmentStatus(document=Document.job_template(), environment="SE", '
-            "scope=EnvironmentScope.STEP, status=EnvironmentStatus.ENTERED, "
-            "exclusive_group=None, superseded_by=None)",
+            (
+                'StepEnvironmentStatus(document=Document.job_template(), environment="G1", '
+                + 'scope=EnvironmentScope.JOB, status=EnvironmentStatus.ENTERED, exclusive_group="g", '
+                + "superseded_by=None)"
+            ),
+            (
+                'StepEnvironmentStatus(document=Document.job_template(), environment="G2", '
+                + "scope=EnvironmentScope.JOB, status=EnvironmentStatus.SUPERSEDED, "
+                + 'exclusive_group="g", superseded_by=SupersedingEnvironment('
+                + 'document=Document.job_template(), environment="G1", scope=EnvironmentScope.JOB))'
+            ),
+            (
+                'StepEnvironmentStatus(document=Document.job_template(), environment="SE", '
+                + "scope=EnvironmentScope.STEP, status=EnvironmentStatus.ENTERED, "
+                + "exclusive_group=None, superseded_by=None)"
+            ),
         ]
         assert g2.superseded_by is not None
         assert (g2.superseded_by.document, g2.superseded_by.environment) == (_JT, "G1")

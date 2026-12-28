@@ -166,8 +166,10 @@ class TestWithoutTheExtension:
             (
                 [{"dependsOn": "A", "required": True}],
                 "steps[1] -> dependencies[0] -> required",
-                "'required' is permitted only with 'environment', which requires the "
-                "ENV_PARAMS extension.",
+                (
+                    "'required' is permitted only with 'environment', which requires the "
+                    + "ENV_PARAMS extension."
+                ),
             ),
             (
                 [{"step": "A"}],
