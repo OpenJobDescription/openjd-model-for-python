@@ -501,7 +501,9 @@ def test_a_path_job_parameters_raw_param_comes_from_the_symbol_table(tmp_path: P
         session.run_task(step_script=step.script, resolved_symtab=step.resolved_symtab)
         _settle(session)
         _assert_succeeded(session)
-        assert out.read_text() == "/a/b|/A/B\n"
+        # Param.P is the path in the host's format; RawParam.P is the value as given.
+        mapped = "\\a\\b" if sys.platform == "win32" else "/a/b"
+        assert out.read_text() == f"{mapped}|/A/B\n"
         # Without the symbol table's entry, RawParam.P is undefined.
         session.run_task(
             step_script=step.script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
