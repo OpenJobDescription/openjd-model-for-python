@@ -2535,7 +2535,7 @@ limitations under the License.
 ** openjd-expr; version 0.19.1 -- https://crates.io/crates/openjd-expr
 ** openjd-model; version 0.20.0 -- https://crates.io/crates/openjd-model
 ** openjd-sessions; version 0.14.0 -- https://crates.io/crates/openjd-sessions
-** pin-project-lite; version 0.2.17 -- https://crates.io/crates/pin-project-lite
+** pin-project-lite; version 0.2.19 -- https://crates.io/crates/pin-project-lite
 ** portable-atomic; version 1.15.0 -- https://crates.io/crates/portable-atomic
 ** proc-macro2; version 1.0.107 -- https://crates.io/crates/proc-macro2
 ** pyo3-ffi; version 0.29.3 -- https://crates.io/crates/pyo3-ffi
@@ -2548,10 +2548,10 @@ limitations under the License.
 ** rustversion; version 1.0.23 -- https://crates.io/crates/rustversion
 ** ryu; version 1.0.23 -- https://crates.io/crates/ryu
 ** serde-saphyr; version 2.1.1 -- https://crates.io/crates/serde-saphyr
-** serde; version 1.0.229 -- https://crates.io/crates/serde
-** serde_core; version 1.0.229 -- https://crates.io/crates/serde_core
-** serde_derive; version 1.0.229 -- https://crates.io/crates/serde_derive
-** serde_json; version 1.0.151 -- https://crates.io/crates/serde_json
+** serde; version 1.0.230 -- https://crates.io/crates/serde
+** serde_core; version 1.0.230 -- https://crates.io/crates/serde_core
+** serde_derive; version 1.0.230 -- https://crates.io/crates/serde_derive
+** serde_json; version 1.0.157 -- https://crates.io/crates/serde_json
 ** serde_path_to_error; version 0.1.20 -- https://crates.io/crates/serde_path_to_error
 ** shlex; version 2.0.1 -- https://crates.io/crates/shlex
 ** siphasher; version 1.0.3 -- https://crates.io/crates/siphasher
