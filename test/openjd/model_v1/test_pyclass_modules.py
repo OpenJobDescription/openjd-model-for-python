@@ -433,8 +433,6 @@ class TestPyClassModules:
 def test_attachment_types_are_also_at_the_top_level(name: str, submodule: str) -> None:
     """openjd-model exports both at its crate root, next to the functions that
     take and return them, so ``openjd.model._v1`` re-exports them as well."""
-    import importlib
-
     import openjd.model._v1 as v1
 
     assert name in v1.__all__
@@ -454,8 +452,6 @@ def test_attachment_types_are_also_at_the_top_level(name: str, submodule: str) -
 def test_env_params_function_is_exported_by_its_module(name: str, module: str) -> None:
     """The interface spec's Module Layout names the module of each ENV_PARAMS
     function; that module exports it, in its ``__all__``."""
-    import importlib
-
     exporting = importlib.import_module(module)
     assert getattr(exporting, name) is getattr(_openjd_rs, name)
     assert name in exporting.__all__
