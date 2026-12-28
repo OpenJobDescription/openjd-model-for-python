@@ -65,8 +65,9 @@ they fall under, so that reports and audits can be compared over time. The
 
 **Q1. Specs describe the code.** The Python interface specs MUST accurately
 and completely describe what the bindings and wrapper modules expose and do,
-including the reason for every difference from the pure-Python reference. A
-spec that describes behavior the code no longer has is a defect, even when
+including goals, design rationale, and the reason for every difference from
+the pure-Python reference. Every significant part of the implementation SHOULD
+be covered at an appropriate level of abstraction. A spec that describes behavior the code no longer has is a defect, even when
 the code is right. Text that describes the pure-Python reference, such as
 `README.md` and docstrings in `src/openjd/model/`, MUST describe what it does.
 
@@ -93,6 +94,9 @@ describes and nothing more:
 - Every public Python symbol has a docstring, and every `#[pyclass]`,
   `#[pyfunction]` and `#[pymethods]` item has a `///` doc comment, which
   pyo3-stub-gen carries into the stub. `cargo doc -D warnings` runs in CI.
+
+Docstrings and doc comments MUST be accurate. The API SHOULD be ergonomic and
+consistent across the components and with the pure-Python reference.
 
 A change to a public symbol of the pure-Python reference is a change to the
 package's public interface as `DEVELOPMENT.md` defines it, and is a breaking
@@ -206,10 +210,10 @@ reference or the Rust crate behaves. A document whose stated purpose is a
 plan or a record of how work was done, such as a quality report, is not a
 description of the code and is outside Q10.
 
-For example, a spec that says "(Previously the binding raised `ValueError`
-here.)" narrates history. As a statement of the current behavior with its
-reason, it reads: "The binding raises `ModelValidationError`, as the reference
-does, so that callers catch one class for every template error." In the same
+For example, a spec that says "(Previously `repr` of a `RangeExpr` showed the
+Rust type's name.)" narrates history. As a statement of the current behavior
+with its reason, it reads: "`repr` of a `RangeExpr` is `RangeExpr("1-3")`, the
+name a caller imports, so that it can be pasted back into Python." In the same
 way, a test comment "the pickle used to drop the profile" becomes "a pickle
 round trip must keep the profile".
 
@@ -232,7 +236,9 @@ cross-reference each other at both sites and MUST be pinned by an
 equivalence test that fails when either copy changes alone. A change that
 fixes a rule MUST fix every copy of it in this repository and in the
 openjd-sessions-for-python wrapper, or route the copies through one
-implementation. The pure-Python reference and the bindings are two
+implementation. A fix belongs where the code is on the target branch,
+including code that a merged refactor has moved. The pure-Python reference and
+the bindings are two
 implementations by design (Q19); their agreement falls under Q7, not Q11.
 Incidentally similar code that encodes no shared rule is not a Q11 finding.
 
@@ -287,10 +293,15 @@ hold wherever the value can come from:
 
 It MUST also hold at each stage that applies it: template decode,
 `preprocess_job_parameters`, `create_job` and `create_environment`, and run
-time in a `Session`, in both the reference and the bindings. Each stage
-reports a violation with a located message (Q3), and SHOULD use the message
-and field path that the other stages use. An earlier stage MUST NOT reject a
-template that every later stage accepts.
+time in a `Session`, in both the reference and the bindings, and at each site
+within a stage that evaluates the value, such as every place that evaluates
+`let` bindings. Each stage reports a violation with a located message (Q3),
+and SHOULD use the message and field path that the other stages use. An
+earlier stage MUST NOT reject a template that every later stage accepts, with
+one exception: a name that resolves nowhere MUST be reported at template
+decode, even in a sub-expression that some runs skip. Whether a name exists
+does not depend on any value, so every run that evaluates that
+sub-expression fails.
 
 **Q14. Resource limits.** Every value or collection whose size input can set
 MUST have a named cap that the code checks before it builds the value, and a
@@ -312,10 +323,13 @@ chooses the cap (`implement-change` step 7, "Per-element state and its cap").
 handle, and MUST NOT report success for work that failed. Where code drops a
 failure on purpose (`except ...: pass`, a broad `except Exception`, `.ok()`,
 `let _ =`, `unwrap_or_default()`, or `|| true` and `2>/dev/null` in a
-script), a comment SHOULD say why the failure cannot change the outcome. The
-mapping from a crate's error to a Python exception SHOULD name each variant of
-the crate's error enum, so that a variant added later is a compile error
-rather than a silent default. A panic on reachable input is a failure the
+script), a comment SHOULD say why the failure cannot change the outcome. A
+Rust `match` that classifies errors or decides whether to refuse input, such
+as the mapping from a crate's error to a Python exception, SHOULD name each
+variant of an enum the crate or this repository defines, so that a variant
+added later is a compile error rather than a silent default. Python code that
+branches on an `Enum` for the same purpose SHOULD end with
+`typing.assert_never`, or raise, rather than fall through to a default. A panic on reachable input is a failure the
 caller cannot handle (Q6).
 
 **Q16. Names say what they mean.** A name MUST say what its item does or
@@ -494,6 +508,17 @@ it will test:
    (`1 passed`).
 4. Delete the file, and confirm that `git status --short` matches the state
    before step 2.
+5. When the change touches `rust-bindings/`, `Cargo.toml` or `Cargo.lock`,
+   also run `cargo test --manifest-path rust-bindings/Cargo.toml --doc` and
+   confirm that it exits 0. PyO3's build uses the Python interpreter that
+   `PYO3_PYTHON` names, or else one it finds (an active virtual environment's,
+   or the first `python3` on `PATH`), which must be 3.10 or later, and a test
+   binary loads that interpreter's shared library.
+   Where the host's own `python3` is older, set `PYO3_PYTHON` to the hatch
+   environment's interpreter (`hatch run python -c "import sys; print(sys.executable)"`)
+   and add its library directory
+   (`python -c "import sysconfig; print(sysconfig.get_config_var('LIBDIR'))"`)
+   to `LD_LIBRARY_PATH`.
 
 If any step fails because of the environment rather than a mistake in the
 probe, the verifier MUST stop and return the verdict **`ENVIRONMENT FAILURE`**
@@ -547,17 +572,28 @@ working tree:
   comparing their output. A worktree adds no commits or branches, so it does
   not count as touching git history. Remove it with
   `git worktree remove --force <path>` before returning.
-- Mutations are made by hand, one at a time. The bindings crate has no Rust
-  unit tests (`git grep -n '#\[test\]' rust-bindings` finds none): the Python
-  suite is what tests it, so a Rust mutation tool such as cargo-mutants,
-  which runs `cargo test`, has nothing that can catch its mutants. A verifier
-  MAY generate mutants of Python code with a mutation tool it has, such as
-  mutmut, run in the worktree with its own output directory; it reports the
-  tool, its version and its command. A `MISSED` mutation is the evidence for
-  "this is untested".
-- Make each mutation in the worktree: change one condition, comparison,
-  bound, returned value, deleted statement or call, string literal, or error
-  message that the code under review adds or changes. After a mutation of
+- The bindings crate has no Rust unit tests (`git grep -n '#\[test\]' rust-bindings`
+  finds none): the Python suite is what tests it, so a Rust mutation tool
+  such as cargo-mutants, which runs `cargo test`, has nothing that can catch
+  its mutants. Rust mutations are therefore made by hand. For Python code,
+  when a mutation tool such as mutmut is installed, run it first on the
+  Python files of the diff, in the worktree with its own output directory,
+  and report the tool, its version and its command; then make by hand only
+  the mutations it does not generate. With no tool, make them all by hand. A
+  `MISSED` mutation is the evidence for "this is untested".
+- The mutations a diff needs are the ones a mutation tool would generate for
+  it, plus the ones such tools leave to hand mutation. For each function the
+  diff adds or changes, replace its body with a default result (`return None`
+  or an empty value of the return type in Python; `Default::default()`,
+  `Ok(Default::default())` or an empty value in Rust). At each site in the
+  diff's hunks, swap each comparison, arithmetic and boolean operator; delete
+  each `not`, `!` and unary minus; delete each `elif` or `else` branch,
+  `match` arm, `except` clause, and dict or struct-literal entry; force each
+  condition and match guard to true and to false; change each string literal
+  and constant a test should pin, such as an error message or a limit; and
+  delete each statement whose effect a test should pin, such as a call that
+  registers, records, releases or raises.
+- Make each mutation in the worktree, one at a time. After a mutation of
   Rust code, rebuild the extension in the worktree
   (`hatch run python scripts/maturin_build.py develop --manifest-path rust-bindings/Cargo.toml`);
   a mutation that no longer builds is unviable. Run the relevant tests

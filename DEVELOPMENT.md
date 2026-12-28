@@ -44,7 +44,7 @@ from any directory of this repository:
 * `hatch run test` - To run the PyTest unit tests found in the `test/` directory. See [Testing](#testing).
 * `hatch run all:test` - To run the PyTest unit tests against all available supported versions of Python.
 * `hatch run benchmark` - To run performance benchmark tests found in the `test/openjd/model/benchmark/` directory.
-* `hatch run lint` - To check that the package's formatting adheres to our standards.
+* `hatch run lint` - To check that the package's formatting adheres to our standards (ruff and black), and its typing (mypy).
 * `hatch run fmt` - To automatically reformat all code to adhere to our formatting standards.
 * `hatch shell` - Enter a shell environment where you can run the `deadline` command-line directly as it is implemented in your
   checked-out local git repository.

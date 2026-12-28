@@ -68,7 +68,7 @@ hatch run typing                        # mypy
 
 # Rust-side checks against the bindings crate.
 cargo build  --manifest-path rust-bindings/Cargo.toml --all-targets
-cargo clippy --manifest-path rust-bindings/Cargo.toml --all-targets
+cargo clippy --manifest-path rust-bindings/Cargo.toml --all-targets -- -D warnings
 cargo test   --manifest-path rust-bindings/Cargo.toml
 cargo test   --manifest-path rust-bindings/Cargo.toml --doc
 ```
@@ -254,8 +254,8 @@ PRs run these checks (all must pass):
 
 | Workflow | What it does |
 |----------|--------------|
-| **Code Quality** (`code_quality.yml`) | Python build + tests on `{ubuntu, windows, macos} × {3.10, 3.11, 3.12, 3.13, 3.14}`. Uses the shared `OpenJobDescription/.github` reusable workflow, which runs `hatch run lint`, `hatch run typing`, and `hatch run test`. Transitively builds the Rust extension via the `maturin develop` step in `hatch.toml`. |
-| **Rust Quality** (`rust_quality.yml`) | `cargo build --all-targets`, `cargo clippy --all-targets -- -D warnings` (hard gate), `cargo test`, and `cargo test --doc` against `rust-bindings/`. Runs on `{ubuntu, windows, macos}`. Resolves `openjd-*` dependencies from crates.io at the versions pinned in `rust-bindings/Cargo.toml`. |
+| **Code Quality** (`code_quality.yml`) | Python build + tests on `{ubuntu, windows, macos} × {3.10, 3.11, 3.12, 3.13, 3.14}`. Uses the shared `OpenJobDescription/.github` reusable workflow, which runs `hatch run lint` (style, then typing), `hatch build`, and `hatch run test`. Transitively builds the Rust extension via the `maturin develop` step in `hatch.toml`. |
+| **Rust Quality** (`rust_quality.yml`) | `cargo fmt --check`, `cargo build --all-targets`, `cargo clippy --all-targets -- -D warnings` (hard gate), `cargo test`, and `cargo test --doc` against `rust-bindings/`, on `{ubuntu, windows, macos}`; plus, on ubuntu, `cargo doc --no-deps` with `RUSTDOCFLAGS=-D warnings`, `cargo deny` (licenses, bans and sources; advisories without dev-dependencies), and `scripts/check_third_party_licenses.sh`. Resolves `openjd-*` dependencies from crates.io at the versions pinned in `rust-bindings/Cargo.toml`. |
 | **CodeQL** (`codeql.yml`) | GitHub's static analysis. |
 | **PR opened/responded/auto_approve/stale_prs_and_issues/record_pr** | Repo housekeeping; not relevant to code changes. |
 | **Release Bump / Release Publish** (`release_bump.yml`, `release_publish.yml`) | Driven by python-semantic-release; only run on `mainline`/`release` branches. |

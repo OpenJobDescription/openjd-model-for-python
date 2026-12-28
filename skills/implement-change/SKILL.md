@@ -191,8 +191,10 @@ cargo test   --manifest-path rust-bindings/Cargo.toml
 cargo test   --manifest-path rust-bindings/Cargo.toml --doc
 ```
 
-The `cargo` commands are needed when `rust-bindings/`, `Cargo.toml` or
-`Cargo.lock` changed; `hatch run lint` and `hatch run test` are needed for
+PyO3's build needs a Python 3.10 or later interpreter: when the host's
+`python3` is older, set `PYO3_PYTHON` and `LD_LIBRARY_PATH` as quality-criteria
+§6 "Verifier capability" step 5 says. The `cargo` commands are needed when
+`rust-bindings/`, `Cargo.toml` or `Cargo.lock` changed; `hatch run lint` and `hatch run test` are needed for
 every change, since the test suite also checks copyright headers and the
 package's importable names. Add the following checks when they apply:
 
@@ -224,7 +226,11 @@ package's importable names. Add the following checks when they apply:
   validation or job behavior of the pure-Python reference changed: in
   openjd-specifications' `conformance-tests/`, run
   `uv run run_openjd_cli_tests.py '2023-09/*'` with an `openjd` CLI on
-  `PATH` whose `openjd.model` is this tree. For `_v1`, the conformance
+  `PATH` whose `openjd.model` is this tree. openjd-cli's `pyproject.toml`
+  pins a range of `openjd-model` versions that a development build of this
+  tree can fall outside, so install this tree and then openjd-cli with
+  `--no-deps` into one environment, and add openjd-cli's other runtime
+  dependencies from its `pyproject.toml`. For `_v1`, the conformance
   templates also serve as differential inputs between `_v1` and the
   reference (Q7);
 - `actionlint` and `zizmor` on each workflow file the change edits, when
@@ -237,11 +243,9 @@ For a change to library code (`src/openjd/` or `rust-bindings/src/`), also
 make a mutation pass over the change before the implement commit, so that the
 audit is not the first to find untested behavior. In a dedicated worktree of
 the staged change, committed there or applied to a detached checkout of the
-branch, make at least one hand mutation for each behavior the change adds or
-changes: each condition, bound, returned value, error message, exception
-class and registration, and each call whose removal should fail a test.
-quality-criteria §6 "Mutation testing" says how to make, run, undo and name
-each one. A pass outside the shared working tree keeps the tree free for
+branch, make the mutations that quality-criteria §6 "Mutation testing"
+requires for the whole change's diff, which also says how to make, run, undo
+and name each one. A pass outside the shared working tree keeps the tree free for
 uncommitted work. Run the pass once, before the implement commit. Audit
 round 1 builds on it rather than repeating it: it reruns the pass's `MISSED`
 and untested mutations by name and mutates only the code changed since the
@@ -701,11 +705,14 @@ This skill follows the `implement-change` skill of
 bindings wrap, and keeps its loop, round limits, stop rules and auditor rules.
 It differs where this repository differs:
 
-- **Mutation checks are hand mutations.** openjd-rs runs cargo-mutants through
-  its `scripts/mutants.py`. Here the bindings crate has no Rust unit tests, so
+- **Mutation checks are made by hand for Rust, and with a tool first for
+  Python when one is installed.** openjd-rs runs cargo-mutants through its
+  `scripts/mutants.py`. Here the bindings crate has no Rust unit tests, so
   the Python suite is what tests Rust mutations, and each one needs an
-  extension rebuild; step 4's mutation pass and §6 "Mutation testing" define
-  the same rounds, diffs, budgets and records for hand mutations.
+  extension rebuild. quality-criteria §6 "Mutation testing" lists the
+  mutations a diff needs, the kinds cargo-mutants generates plus those it
+  leaves to hand mutation, and keeps openjd-rs's rounds, diffs, budgets and
+  records.
 - **Gates** are this repository's hatch scripts and `rust_quality.yml`
   commands; there is no public API listing tool, MSRV check, fuzz crate,
   cross-user suite or S3 suite here.
@@ -715,3 +722,8 @@ It differs where this repository differs:
   openjd-sessions-for-python.
 - **Merges** may be by squash or by rebase, so every stage commit is a
   conventional commit that python-semantic-release may read.
+- **The exemption for an evaluation's output** covers the `xfail` tests that
+  `eval-bindings` adds to `test_known_gaps.py` as well as its report, since
+  that skill writes both, where openjd-rs exempts only an `eval-crate`
+  report. Those tests document gaps and change no behavior; a change that
+  resolves one goes through this skill.
