@@ -120,7 +120,8 @@ class TestModelExtension:
         # openjd-model's ModelExtension::ALL is a constant; the class
         # attribute is a tuple so a caller cannot change its contents.
         assert isinstance(ModelExtension.ALL, tuple)
-        assert ModelExtension.ALL is ModelExtension.ALL
+        first_read = ModelExtension.ALL
+        assert ModelExtension.ALL is first_read
         assert ModelExtension.ALL[-1] == ModelExtension.ENV_PARAMS
 
     @pytest.mark.parametrize("name", [e.value for e in ExtensionName])

@@ -15,6 +15,7 @@ from __future__ import annotations
 import collections.abc
 import copy
 import json
+import operator
 import pickle
 import subprocess
 import sys
@@ -843,9 +844,9 @@ class TestJobSideTypes:
         expected = [_JT, a0, a0_a, a0_z, a1_a]
         assert sorted(reversed(expected)) == expected
         assert _JT < a0 < a0_a < a0_z < a1_a
-        assert a1_a >= a0_z and a0_z > a0_a and a0 <= a0
+        assert a1_a >= a0_z and a0_z > a0_a and operator.le(a0, a0)
         with pytest.raises(TypeError) as excinfo:
-            _JT < 1  # type: ignore[operator]
+            operator.lt(_JT, 1)
         assert str(excinfo.value) == (
             "'<' not supported between instances of 'openjd.model._v1.job.Document' and 'int'"
         )
@@ -1564,7 +1565,7 @@ class TestJobSideTypeDetails:
 
     def test_an_attachment_compares_by_identity_and_does_not_pickle(self) -> None:
         attached = AttachedEnvironmentTemplate(template=_env_template(), label="x")
-        assert attached == attached
+        assert operator.eq(attached, attached)
         assert attached != AttachedEnvironmentTemplate(template=_env_template(), label="x")
         with pytest.raises(TypeError) as excinfo:
             pickle.dumps(attached)
