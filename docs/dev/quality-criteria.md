@@ -31,13 +31,17 @@ This repository holds two implementations of the same specifications:
   `openjd.sessions._v1` (whose wrapper lives in
   [openjd-sessions-for-python](https://github.com/OpenJobDescription/openjd-sessions-for-python)).
 
+v1 is the primary interface. v0 is deprecated: it takes bug fixes but no new
+features, and it stays until its consumers have moved to v1 (Q19). Q7 gives
+the rule.
+
 Every binding component has these artifacts, which MUST stay aligned. Every
 criterion below is about the relationship between them:
 
 1. **Python interface spec** in `specs/python-<component>-interface.md`. It is
    the component's public-API document: what each public symbol is for, its
-   signature, its invariants and its error behavior, and why the binding
-   differs from the reference where it does.
+   signature, its invariants and its error behavior, why the binding differs
+   from the reference where it does, and which features are v1-only (Q7).
 2. **PyO3 binding source** in `rust-bindings/src/<component>/`, plus its
    registration in `rust-bindings/src/lib.rs`.
 3. **Python wrapper module**: `src/openjd/expr/`, `src/openjd/model/_v1/`, or
@@ -65,8 +69,8 @@ they fall under, so that reports and audits can be compared over time. The
 
 **Q1. Specs describe the code.** The Python interface specs MUST accurately
 and completely describe what the bindings and wrapper modules expose and do,
-including goals, design rationale, and the reason for every difference from
-the pure-Python reference. Every significant part of the implementation SHOULD
+including goals, design rationale, the reason for every difference from the
+pure-Python reference, and the features that are v1-only (Q7). Every significant part of the implementation SHOULD
 be covered at an appropriate level of abstraction. A spec that describes behavior the code no longer has is a defect, even when
 the code is right. Text that describes the pure-Python reference, such as
 `README.md` and docstrings in `src/openjd/model/`, MUST describe what it does.
@@ -100,7 +104,8 @@ consistent across the components and with the pure-Python reference.
 
 A change to a public symbol of the pure-Python reference is a change to the
 package's public interface as `DEVELOPMENT.md` defines it, and is a breaking
-change unless it only adds.
+change unless it only adds. New public API goes to `_v1`, not the
+reference (Q7).
 
 **Q3. Code implements the specs.** Code MUST faithfully implement what the
 specs say. Error messages MUST be high quality: specific, actionable, located
@@ -145,17 +150,28 @@ value, both have a depth limit. Algorithms MUST NOT be `O(N²)` when `O(N)` is
 readily available. Performance is balanced against readability, not
 maximized.
 
-**Q7. Reference parity.** For each public function, class, method, and
-exception in the pure-Python reference, the binding MUST offer a counterpart
-with a compatible name, signature, return type and error behavior, or the
-spec MUST document the divergence as intentional and say why. The reference
-uses Pydantic in its interface and the bindings do not, so some differences
-are expected; each one is documented. Every reference test case SHOULD have a
-counterpart that exercises the same behavior through the binding: a test in
-`test/openjd/model_v0/` has one in `test/openjd/model_v1/`, and a test in
-openjd-sessions-for-python's `sessions_v0/` has one in `sessions_v1/`.
-Behavior the binding adds with no reference counterpart is a divergence, and
-is documented in the spec or in the component's report.
+**Q7. Reference parity, one way.** `_v1` is the primary interface, and parity
+runs from the pure-Python reference to `_v1` only, so that the reference's
+consumers can migrate. The reference never has to catch up with `_v1`.
+
+- For each public function, class, method, and exception in the reference,
+  the binding MUST offer a counterpart with a compatible name, signature,
+  return type and error behavior, or the spec MUST document the divergence
+  as intentional and say why. The reference uses Pydantic in its interface
+  and the bindings do not, so some differences are expected; each one is
+  documented.
+- Every reference test case SHOULD have a counterpart that exercises the
+  same behavior through the binding: a test in `test/openjd/model_v0/` has
+  one in `test/openjd/model_v1/`, and a test in openjd-sessions-for-python's
+  `sessions_v0/` has one in `sessions_v1/`.
+- New features go to `_v1` only: spec extensions such as ENV_PARAMS and any
+  later RFC extension, new public API, and new options. A change MUST NOT add
+  to the reference's public API. The spec lists each such feature as
+  v1-only, not as a divergence to justify.
+- The reference still takes bug fixes of every kind: crashes, wrong
+  acceptance or rejection, wrong results, and wrong error messages. A bug in
+  both implementations MUST be fixed in both. A fix goes to `_v1` alone only
+  when the reference's behavior is not a bug, and the change says why.
 
 **Q8. Consistency beyond the component.** A change to a concept MUST carry
 through everywhere the concept appears: the other components' specs and code,

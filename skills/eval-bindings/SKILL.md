@@ -83,7 +83,7 @@ The evaluation checks all four artifacts plus the pure-Python reference for alig
 2. **Bindings ↔ Wrapper Module**: Symbols re-exported by `src/openjd/<component>/__init__.py` (or its `_v1/__init__.py` for `model`) **MUST** match what the bindings register, with the names and modules the spec promises. Watch for name-mangled exception classes (`PyXxxError` instead of `XxxError`) and missing re-exports.
 3. **Bindings ↔ Pure-Python Reference**: For each public function, class, method, and exception in the reference, the binding **MUST** offer a counterpart with compatible name, signature, return type, and error behaviour. Note any meaningful divergence: missing methods, renamed parameters, error messages, exception class hierarchy, default values, edge-case results. The pure-Python interface depends on pydantic within the interface definition, while the Rust bindings do not. The spec should explain why for every choice where the bindings differ from the pure-Python reference.
 4. **Bindings ↔ Underlying Rust Crate**: The bindings **SHOULD** be a thin shim. The bindings **MUST NOT** silently introduce behavior that contradicts the Rust crate they wrap, because the Python contract is supposed to be the same as the Rust contract — divergence here makes the bindings unreliable for users porting between Python and Rust. The PyO3-specific glue (type conversions, GIL release, exception mapping) **SHOULD** stay idiomatic and minimal.
-5. **Tests ↔ Reference Tests**: For each test file in the reference repo, there **SHOULD** be a corresponding test in this repo exercising the same behavior through the binding. Note tests that exist in the reference but have no analog here, and tests that exist here but cover behavior the reference never had.
+5. **Tests ↔ Reference Tests**: For each test file in the reference repo, there **SHOULD** be a corresponding test in this repo exercising the same behavior through the binding. Note tests that exist in the reference but have no analog here. Tests that exist here but cover behavior the reference never had are expected for v1-only features; note any other ones. Parity runs one way (quality criterion Q7).
 
 ### Isolation Requirement: `_v1` Stands Alone
 
@@ -249,7 +249,7 @@ Run this validation step at the end of every evaluation:
 
 * Verify the report file exists at the expected path.
 * Verify each numbered Recommendation references either a specific file path or a specific failing test, so future commits can resolve it precisely.
-* Verify the Parity table in §5 covers every public symbol listed in the Python interface spec — no gaps.
+* Verify the Parity table in §5 covers every public symbol listed in the Python interface spec — no gaps. A v1-only symbol gets the status "v1-only".
 * Re-run the build/test commands from §7 and confirm the reported numbers in §6 match what you see now.
 * Re-run the v0-isolation grep commands from §8 and confirm no v1
   module or test imports from v0. If anything slips through,

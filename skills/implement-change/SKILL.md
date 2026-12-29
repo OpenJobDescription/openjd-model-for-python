@@ -67,9 +67,11 @@ check against. List:
 - the documents that describe the area: the component's
   `specs/python-<component>-interface.md`, and the OpenJD specification
   documents in the `eval-bindings` skill's "Specification References" table;
-- whether the change has a counterpart in the other implementation, the
-  reference or `_v1`, that the parity rule (Q7) requires, and whether it
-  needs a matching change in openjd-sessions-for-python;
+- which implementations the change goes to under the v1-primary rule (Q7):
+  a new feature, spec extension, public API or option goes to `_v1` only; a
+  bug fix goes to every implementation that has the bug; and a change to
+  `_v1` keeps a counterpart for everything the reference offers. Say also
+  whether the change needs a matching change in openjd-sessions-for-python;
 - any `reports/` items and `test_known_gaps.py` tests the change resolves;
 - for a change to code that reads input it cannot trust (a template decoder,
   an expression parser or evaluator, a binding that converts values from
@@ -120,9 +122,20 @@ run it.
   added or changed item's name (Q16), signature, keyword-only arguments, and
   compatibility. Register every new exception with
   `register_renamed_exception` (Q20).
-- When the change concerns behavior both the reference and `_v1` have, carry
-  it to both, or document the divergence in the spec (Q7). Never make `_v1`
-  call or import the reference to get the behavior (Q19).
+- Follow the v1-primary rule (Q7). `_v1` is the primary interface, and the
+  pure-Python reference (v0) takes bug fixes only:
+  - a new feature, spec extension (such as ENV_PARAMS), public API or option
+    goes in `_v1` only, and the interface spec lists it as v1-only. Adding to
+    the reference's public API is out of scope;
+  - a bug fix of any kind (a crash, wrong acceptance or rejection, a wrong
+    result, a wrong error message) goes to every implementation that has the
+    bug, so a bug in both is fixed in both. A fix goes to `_v1` alone only
+    when the reference's behavior is not a bug, and the commit body says why;
+  - a change to `_v1` keeps a counterpart for everything the reference
+    offers, or documents the divergence in the spec, so that consumers can
+    migrate.
+
+  Never make `_v1` call or import the reference to get the behavior (Q19).
 - For a change to `rust-bindings/src/sessions/`, make the matching change to
   the openjd-sessions-for-python wrapper and tests in the same change set, and
   name its branch in the scope statement.
@@ -230,9 +243,14 @@ package's importable names. Add the following checks when they apply:
   pins a range of `openjd-model` versions that a development build of this
   tree can fall outside, so install this tree and then openjd-cli with
   `--no-deps` into one environment, and add openjd-cli's other runtime
-  dependencies from its `pyproject.toml`. For `_v1`, the conformance
-  templates also serve as differential inputs between `_v1` and the
-  reference (Q7);
+  dependencies from its `pyproject.toml`. Because openjd-cli imports
+  `openjd.model`, the reference, the suite's Python results are the
+  reference's: a test of a v1-only feature is marked `xfail(openjd-py)` in
+  openjd-specifications, which is expected and does not count against the
+  change. That changes once openjd-cli or the conformance runner uses
+  `_v1`. For `_v1`, the conformance templates also serve as differential
+  inputs between `_v1` and the reference (Q7), except for v1-only features,
+  which have no reference result to compare;
 - `actionlint` and `zizmor` on each workflow file the change edits, when
   `.github/workflows/` changed. Fix the findings the change introduces, and
   list the ones that were already there for the user (step 6);
@@ -352,7 +370,9 @@ Instruct the auditor to:
   what one pass of each of its loops costs. An assumption the change makes
   about one of these that does not hold is a finding;
 - apply the criteria to the change **and its blast radius**: the code that
-  calls what changed, the other implementation (the reference or `_v1`) and,
+  calls what changed, the other implementation (the reference or `_v1`:
+  for a bug fix, whether it has the same bug, and for a `_v1` change,
+  whether everything the reference offers keeps a counterpart, Q7) and,
   for `sessions`, openjd-sessions-for-python, specs and docs anywhere in the
   repo that describe it (Q8), and tests that should have changed but did
   not;
@@ -693,8 +713,8 @@ audit goes. It never permits skipping one.
 | Docs, docstrings, comments, or specs only, with no behavior change | 1 | Q1, Q8 (does the text match the code?), Q9, Q10 |
 | CI workflows, skills, or process docs | 1 | Q1, Q8, Q9 (workflows parse, the change adds no `actionlint` or `zizmor` findings, and every command and path the text names exists), Q10 |
 | Dependency or lockfile bump other than the openjd-rs crates | 1 | Q9 (`cargo deny`, `THIRD-PARTY-LICENSES.txt`, the Python 3.10 floor), Q2 (API breakage in this package's use), Q8 |
-| Ordinary code change inside one component and one implementation | 1 | All criteria, Q4 with at least one mutation per new behavior |
-| Public API change, a change to both the reference and `_v1`, a cross-component or cross-repository change (with openjd-sessions-for-python), a bump of the openjd-rs crates, or a new feature | 2–4 with disjoint angles (§6 "Verifier rules", item 1), each mutation auditor in its own worktree | All criteria |
+| Ordinary code change inside one component that changes no `_v1` behavior, such as a bug fix to the reference alone or a `_v1` refactor | 1 | All criteria, Q4 with at least one mutation per new behavior |
+| Public API change, a change to `_v1` behavior (a feature, or a bug fix, including one also made in the reference), a cross-component or cross-repository change (with openjd-sessions-for-python), a bump of the openjd-rs crates, or a new feature | 2–4 with disjoint angles (§6 "Verifier rules", item 1), each mutation auditor in its own worktree | All criteria |
 
 When in doubt, use the deeper tier.
 
@@ -719,7 +739,13 @@ It differs where this repository differs:
 - **Parity has two references.** Q7 (the pure-Python reference), Q18 (the
   Rust crate) and Q19 (`_v1` stands alone) take the place of openjd-rs's one
   Python reference, and the scope and audit cover both implementations and
-  openjd-sessions-for-python.
+  openjd-sessions-for-python. Parity with the pure-Python reference runs one
+  way: `_v1` is the primary interface and covers everything the reference
+  offers, new features go to `_v1` only, and the reference takes bug fixes
+  only (Q7).
+- **The conformance suite's Python results are the reference's**, since
+  openjd-cli imports `openjd.model`, so a v1-only feature shows
+  `xfail(openjd-py)` there (step 4).
 - **Merges** may be by squash or by rebase, so every stage commit is a
   conventional commit that python-semantic-release may read.
 - **The exemption for an evaluation's output** covers the `xfail` tests that

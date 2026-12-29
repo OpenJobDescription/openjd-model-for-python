@@ -15,8 +15,8 @@ The canonical specification lives in [openjd-specifications](https://github.com/
 
 This package is currently in transition from a pure-Python implementation to Rust-backed bindings:
 
-- `openjd.model` (and its alias `openjd.model.v0`) is the **pure-Python reference** built on Pydantic. It is what consumers import today.
-- `openjd.model._v1` is the **Rust-backed v1** that re-exports symbols from `_openjd_rs`. It will eventually become the default `openjd.model`.
+- `openjd.model` (and its alias `openjd.model.v0`) is the **pure-Python reference** built on Pydantic. It is deprecated: it gets bug fixes but no new features. It is what consumers, openjd-cli among them, import today.
+- `openjd.model._v1` is the **Rust-backed v1** that re-exports symbols from `_openjd_rs`. It is the primary interface: new features and spec extensions go here only, and it covers everything v0 offers so that consumers can migrate. It will eventually become the default `openjd.model`.
 - `openjd.expr` is **Rust-only** — there is no pure-Python predecessor to compare against, so the Python interface spec and the bindings together are the contract.
 
 See [README.md](README.md) for user-facing documentation and [DEVELOPMENT.md](DEVELOPMENT.md) for general developer setup.
@@ -111,7 +111,7 @@ Spec entry point: `specs/python-expr-interface.md`. Python wrapper: `src/openjd/
 
 ### `model` — `rust-bindings/src/model/`
 
-Has both a pure-Python implementation (`openjd.model` / `openjd.model.v0`, built on Pydantic) and a Rust-backed v1 (`openjd.model._v1`). Wraps `openjd-rs::openjd-model`.
+Has both a pure-Python implementation (`openjd.model` / `openjd.model.v0`, built on Pydantic) and a Rust-backed v1 (`openjd.model._v1`). v1 is primary; v0 takes bug fixes only (see "Reference parity" below). Wraps `openjd-rs::openjd-model`.
 
 - **Decoding** (`decode.rs`) — `decode_job_template_str/dict`, `decode_environment_template_str/dict`.
 - **Templates** (`template.rs`) — `PyJobTemplate`, `PyEnvironmentTemplate`.
@@ -126,7 +126,7 @@ Spec entry point: `specs/python-model-interface.md`. Python wrappers: pure-Pytho
 
 ### `sessions` — `rust-bindings/src/sessions/`
 
-Sessions binding source lives **here**, but the Python wrapper module lives in [openjd-sessions-for-python](https://github.com/OpenJobDescription/openjd-sessions-for-python) (the `bindings-rs` branch). Both repos must change together when the binding API changes. Wraps `openjd-rs::openjd-sessions`.
+Sessions binding source lives **here**, but the Python wrapper module lives in [openjd-sessions-for-python](https://github.com/OpenJobDescription/openjd-sessions-for-python) (the `bindings-rs` branch). Both repos must change together when the binding API changes. As for `model`, `openjd.sessions._v1` is primary and the pure-Python `openjd.sessions` takes bug fixes only. Wraps `openjd-rs::openjd-sessions`.
 
 - **Session lifecycle** (`session.rs`) — `PySession`, `PySessionState`, `PyActionState`, `PyActionStatus`, `PyActionResult`, `PyScriptRunnerState`.
 - **Cross-user execution** (`session_user.rs`) — `PyPosixSessionUser`, `PyWindowsSessionUser`, `PyBadCredentialsException`. Platform-specific: PosixSessionUser on Unix, WindowsSessionUser on Windows.
@@ -220,9 +220,9 @@ Every `decode_*` / `create_job` / `evaluate_*` failure test must assert the exce
 
 **Reference parity**
 
-For every pure-Python reference test under `test/openjd/model_v0/` (and the equivalent in `~/openjd-sessions-for-python/test/openjd/sessions-v0/`), there should be an equivalent test under `test/openjd/model_v1/` (or `sessions-v1/`) exercising the same behaviour through the binding. New behaviour added on the binding side without a v0 counterpart is a divergence — note it in the relevant `reports/<component>-bindings-quality-evaluation-report.md`.
+For every pure-Python reference test under `test/openjd/model_v0/` (and the equivalent in `~/openjd-sessions-for-python/test/openjd/sessions-v0/`), there should be an equivalent test under `test/openjd/model_v1/` (or `sessions-v1/`) exercising the same behaviour through the binding. Parity runs one way: v1 covers everything v0 offers, and v0 never has to catch up with v1. New features and spec extensions (such as ENV_PARAMS), new public API and new options go in v1 only, and the interface spec lists them as v1-only. v0 still gets bug fixes of every kind, and a bug in both is fixed in both. Quality criterion Q7 in [`docs/dev/quality-criteria.md`](docs/dev/quality-criteria.md) is the rule.
 
-**Why:** The Python contract for v1 is supposed to be the same as the v0 contract (modulo the documented differences in the spec like Pydantic-vs-no-Pydantic). Catching message regressions and missing reference tests is how we keep that promise.
+**Why:** v1 is the primary interface and v0 is deprecated, so every v0 consumer must be able to move to v1. The Python contract for v1 covers the v0 contract (modulo the documented differences in the spec like Pydantic-vs-no-Pydantic) and adds the v1-only features. Catching message regressions and missing reference tests is how we keep that promise.
 
 **Known gaps live in `test_known_gaps.py`**
 
