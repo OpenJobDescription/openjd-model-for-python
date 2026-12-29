@@ -713,8 +713,8 @@ audit goes. It never permits skipping one.
 | Docs, docstrings, comments, or specs only, with no behavior change | 1 | Q1, Q8 (does the text match the code?), Q9, Q10 |
 | CI workflows, skills, or process docs | 1 | Q1, Q8, Q9 (workflows parse, the change adds no `actionlint` or `zizmor` findings, and every command and path the text names exists), Q10 |
 | Dependency or lockfile bump other than the openjd-rs crates | 1 | Q9 (`cargo deny`, `THIRD-PARTY-LICENSES.txt`, the Python 3.10 floor), Q2 (API breakage in this package's use), Q8 |
-| Ordinary code change inside one component that changes no `_v1` behavior, such as a bug fix to the reference alone or a `_v1` refactor | 1 | All criteria, Q4 with at least one mutation per new behavior |
-| Public API change, a change to `_v1` behavior (a feature, or a bug fix, including one also made in the reference), a cross-component or cross-repository change (with openjd-sessions-for-python), a bump of the openjd-rs crates, or a new feature | 2–4 with disjoint angles (§6 "Verifier rules", item 1), each mutation auditor in its own worktree | All criteria |
+| Ordinary code change inside one component and one implementation that changes no v1 behavior, such as a bug fix to the reference alone or a refactor of `_v1` | 1 | All criteria, Q4 with at least one mutation per new behavior |
+| Public API change, a change to both the reference and `_v1`, a change to v1 behavior (`openjd.expr`, `openjd.model._v1` or `openjd.sessions._v1`: a feature or a bug fix), a cross-component or cross-repository change (with openjd-sessions-for-python), a bump of the openjd-rs crates, or a new feature | 2–4 with disjoint angles (§6 "Verifier rules", item 1), each mutation auditor in its own worktree | All criteria |
 
 When in doubt, use the deeper tier.
 

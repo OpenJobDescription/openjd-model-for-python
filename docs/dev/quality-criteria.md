@@ -103,9 +103,9 @@ Docstrings and doc comments MUST be accurate. The API SHOULD be ergonomic and
 consistent across the components and with the pure-Python reference.
 
 A change to a public symbol of the pure-Python reference is a change to the
-package's public interface as `DEVELOPMENT.md` defines it, and is a breaking
-change unless it only adds. New public API goes to `_v1`, not the
-reference (Q7).
+package's public interface as `DEVELOPMENT.md` defines it. Only a bug fix
+makes one, because new public API goes to `_v1`, never to the reference
+(Q7), and it is a breaking change unless it only adds.
 
 **Q3. Code implements the specs.** Code MUST faithfully implement what the
 specs say. Error messages MUST be high quality: specific, actionable, located

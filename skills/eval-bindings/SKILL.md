@@ -209,7 +209,7 @@ cases.
 
 | Symbol | Reference | Binding | Status |
 |--------|-----------|---------|--------|
-| `evaluate_expression` | … | … | ✓ / ⚠ / ❌ |
+| `evaluate_expression` | … | … | ✓ / ⚠ / ❌ / v1-only |
 
 Behavioral differences, error message comparison, exception hierarchy
 divergences, missing or renamed parameters.
