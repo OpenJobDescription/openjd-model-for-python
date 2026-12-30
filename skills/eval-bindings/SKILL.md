@@ -57,6 +57,15 @@ behavior is in question:
 
 ## Core Concepts
 
+The quality bar this evaluation applies is defined in
+[`docs/dev/quality-criteria.md`](../../docs/dev/quality-criteria.md), which
+the [`implement-change`](../implement-change/SKILL.md) skill applies to each
+change. The Five Alignment Criteria, the Isolation Requirement and the
+PyO3-Specific Concerns below summarize its criteria Q1, Q2, Q7, Q18, Q19 and
+Q20; where a summary and that file disagree, that file wins. Each finding in
+the report cites the ID of the criterion it falls under, and carries the
+label, severity and evidence that file defines.
+
 ### Four Artifacts
 
 Every binding component has four complementary artifacts that **MUST** be reviewed together:
@@ -74,7 +83,7 @@ The evaluation checks all four artifacts plus the pure-Python reference for alig
 2. **Bindings ↔ Wrapper Module**: Symbols re-exported by `src/openjd/<component>/__init__.py` (or its `_v1/__init__.py` for `model`) **MUST** match what the bindings register, with the names and modules the spec promises. Watch for name-mangled exception classes (`PyXxxError` instead of `XxxError`) and missing re-exports.
 3. **Bindings ↔ Pure-Python Reference**: For each public function, class, method, and exception in the reference, the binding **MUST** offer a counterpart with compatible name, signature, return type, and error behaviour. Note any meaningful divergence: missing methods, renamed parameters, error messages, exception class hierarchy, default values, edge-case results. The pure-Python interface depends on pydantic within the interface definition, while the Rust bindings do not. The spec should explain why for every choice where the bindings differ from the pure-Python reference.
 4. **Bindings ↔ Underlying Rust Crate**: The bindings **SHOULD** be a thin shim. The bindings **MUST NOT** silently introduce behavior that contradicts the Rust crate they wrap, because the Python contract is supposed to be the same as the Rust contract — divergence here makes the bindings unreliable for users porting between Python and Rust. The PyO3-specific glue (type conversions, GIL release, exception mapping) **SHOULD** stay idiomatic and minimal.
-5. **Tests ↔ Reference Tests**: For each test file in the reference repo, there **SHOULD** be a corresponding test in this repo exercising the same behavior through the binding. Note tests that exist in the reference but have no analog here, and tests that exist here but cover behavior the reference never had.
+5. **Tests ↔ Reference Tests**: For each test file in the reference repo, there **SHOULD** be a corresponding test in this repo exercising the same behavior through the binding. Note tests that exist in the reference but have no analog here. Tests that exist here but cover behavior the reference never had are expected for v1-only features; note any other ones. Parity runs one way (quality criterion Q7).
 
 ### Isolation Requirement: `_v1` Stands Alone
 
@@ -118,7 +127,7 @@ When reviewing `rust-bindings/src/<component>/`, the agent **MUST** check the fo
 
 - **Exception class registration**: PyO3's `create_exception!` produces a type whose `__name__` defaults to the binding-internal `Py`-prefixed identifier. Without `register_renamed_exception` (in `lib.rs`) the canonical name leaks into tracebacks, pickle, and IDE tooltips. Verify every exception is registered with the public-facing `__name__`, `__module__`, and `__qualname__`.
 - **Type conversions**: `IntoPyObject`/`FromPyObject` impls **MUST** preserve types faithfully. In particular: `int` ↔ `i64`/`u64` boundary handling, `float` NaN/Inf passthrough, `pathlib.Path` ↔ `Path`/`PathBuf`, `bytes` vs `str`, and ordered vs unordered collections.
-- **GIL handling**: Long-running Rust calls **SHOULD** use `Python::allow_threads` to release the GIL. Holding the GIL across blocking I/O (sessions subprocess wait, snapshots S3 ops) blocks every other Python thread.
+- **GIL handling**: Long-running Rust calls **SHOULD** use `Python::detach` (named `allow_threads` before PyO3 0.26) to release the GIL. Holding the GIL across blocking I/O (sessions subprocess wait, snapshots S3 ops) blocks every other Python thread.
 - **`#[pyclass]` constructor signatures**: Python `__init__` signatures must match what the spec advertises. Look for `#[pyo3(signature = ...)]` mismatches against `text_signature` and the spec.
 - **`Py<T>` lifetime correctness**: Make sure objects passed across the boundary are not reborrowed in ways that cause `BorrowMutError` or use-after-free in PyO3 0.20+ semantics.
 - **ABI3 compatibility**: `Cargo.toml` declares `abi3-py310`. Any binding code that uses Python C API features beyond ABI3 will fail at compile time on a strict ABI3 build — but check that there are no quietly-leaked feature flags.
@@ -200,7 +209,7 @@ cases.
 
 | Symbol | Reference | Binding | Status |
 |--------|-----------|---------|--------|
-| `evaluate_expression` | … | … | ✓ / ⚠ / ❌ |
+| `evaluate_expression` | … | … | ✓ / ⚠ / ❌ / v1-only |
 
 Behavioral differences, error message comparison, exception hierarchy
 divergences, missing or renamed parameters.
@@ -240,7 +249,7 @@ Run this validation step at the end of every evaluation:
 
 * Verify the report file exists at the expected path.
 * Verify each numbered Recommendation references either a specific file path or a specific failing test, so future commits can resolve it precisely.
-* Verify the Parity table in §5 covers every public symbol listed in the Python interface spec — no gaps.
+* Verify the Parity table in §5 covers every public symbol listed in the Python interface spec — no gaps. A v1-only symbol gets the status "v1-only".
 * Re-run the build/test commands from §7 and confirm the reported numbers in §6 match what you see now.
 * Re-run the v0-isolation grep commands from §8 and confirm no v1
   module or test imports from v0. If anything slips through,
