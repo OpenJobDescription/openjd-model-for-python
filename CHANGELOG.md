@@ -1,3 +1,9 @@
+## 0.16.0 (2026-12-31)
+
+### BREAKING CHANGES
+* support ENV_PARAMS in the Rust-backed v1 bindings (#406) ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
+
+
 ## 0.15.0 (2026-12-03)
 
 
