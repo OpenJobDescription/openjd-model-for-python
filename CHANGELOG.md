@@ -1,36 +1,7 @@
 ## 0.16.0 (2026-12-31)
 
 ### BREAKING CHANGES
-* CallerLimits no longer takes or has accept_unreleased_env_params; passing it raises TypeError. create_job with environment_templates now attaches them to the Job, so Job.job_environments includes the attached Environments, first. openjd.model._v1 is not part of the package's public interface (its name starts with an underscore), so no deprecated alias is kept. ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* openjd.model._v1's Session.enter_environment no longer takes parameters, and Session.environment_parameters is removed. Pass step.environment_parameters_for(...).environment_symbol_table(base=env.resolved_symtab) as resolved_symtab instead. ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* Session.enter_environment and Session.run_task require resolved_symtab, EnvironmentParameterValues.environment_symbol_table requires base, and Step.resolved_symtab and Environment.resolved_symtab are never None. deserialize_step needs resolvedSymTab on the Step and on each Step Environment. ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* beyond ENV_PARAMS, two changes from these crates reach callers whose templates don't use it. merge_job_parameter_definitions names an Environment Template's definition EnvironmentTemplate[i] (or its label) in source and in conflict messages, where it gave "EnvironmentTemplate '<name>'". openjd.expr charges regexes by their estimated cost: every regex function needs memory for one compiled entry (at least 1 MiB), so one under a smaller memory_limit now fails, and operation counts rise (re_search('a' * 500, r'b') is 78 operations, was 7). ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* v1 Session.enter_environment and Session.run_task require resolved_symtab, and run_task raises SessionError when it has an Env.Param.* or Env.RawParam.* entry. A Step's Environment parameter values travel in the Environment's symbol table as Env.RawParam.<name> and Env.Param.<name>, written by EnvironmentParameterValues.environment_symbol_table(base=...). ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-
-### Features
 * support ENV_PARAMS in the Rust-backed v1 bindings (#406) ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* support ENV_PARAMS in the Rust-backed v1 bindings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* take ENV_PARAMS values in the Session's symbol table ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* require the symbol table to enter an Environment or run a Task ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* refuse Env.* entries in a Task's symbol table ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* take Job.entered_job_environments' step by keyword ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-
-### Bug Fixes
-* address the second review of the ENV_PARAMS binding fixes ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* match Document's variants by name, and document how the lookups compare documents ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address the audit of the ENV_PARAMS symbol-table bindings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address the audit of the run_task refusal ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 1 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 2 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 3 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 4 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 5 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 1 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 2 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 3 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 4 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* address audit round 5 findings ([`c4ee2b8`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/c4ee2b80a6da8c7f15ca92753ef49f349d89a49d))
-* Render BREAKING CHANGES in the changelog from every commit's breaking_descriptions ([`46bb1cb`](https://github.com/OpenJobDescription/openjd-model-for-python/commit/46bb1cbad2db79fb29106354785f4b440929e7f0))
 
 
 ## 0.15.0 (2026-12-03)
