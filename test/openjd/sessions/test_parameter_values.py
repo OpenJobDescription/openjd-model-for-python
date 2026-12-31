@@ -14,8 +14,9 @@ openjd-sessions 0.12.1.
 - openjd-rs#638: a PATH task value given as a path ``ExprValue`` binds
   ``Task.RawParam`` as a string, so string methods such as ``upper()`` work
   on it. Before, ``Task.RawParam`` held the path and ``upper()`` failed with
-  ``upper() is not available for path``. The same value for a job parameter
-  still binds ``RawParam`` as a path; that is in ``test_known_gaps.py``.
+  ``upper() is not available for path``. The session builds no ``RawParam``
+  for a job parameter; ``test_resolved_symtab.py`` covers the one the symbol
+  table carries.
 
 A PATH value that isn't a string or a path is in ``test_failed_actions.py``.
 """
@@ -39,6 +40,7 @@ from openjd._openjd_rs import (
     SessionState,
     deserialize_step,
 )
+from openjd.expr import SerializedSymbolTable
 
 
 def _run_task(tmp_path: Path, task_parameter_values: dict[str, Any], *fields: str) -> Any:
@@ -48,10 +50,16 @@ def _run_task(tmp_path: Path, task_parameter_values: dict[str, Any], *fields: st
     out = tmp_path / "out.txt"
     code = "import sys; open(sys.argv[1], 'w').write('|'.join(sys.argv[2:]))"
     action = {"command": sys.executable, "args": ["-c", code, str(out), *fields]}
-    script = deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
+    script = deserialize_step(
+        {"name": "S", "resolvedSymTab": [], "script": {"actions": {"onRun": action}}}
+    ).script
     session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
     try:
-        session.run_task(step_script=script, task_parameter_values=task_parameter_values)
+        session.run_task(
+            step_script=script,
+            task_parameter_values=task_parameter_values,
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         deadline = time.monotonic() + 30
         while session.state == SessionState.RUNNING and time.monotonic() < deadline:
             time.sleep(0.05)

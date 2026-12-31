@@ -138,7 +138,6 @@ def test_caller_limits_round_trip_default():
     assert loaded.max_resolved_arg_len is None
     assert loaded.max_eval_operations is None
     assert loaded.max_step_environment_entries is None
-    assert loaded.accept_unreleased_env_params is False
 
 
 def test_caller_limits_round_trip_populated():
@@ -156,11 +155,9 @@ def test_caller_limits_round_trip_populated():
         max_eval_memory_bytes=1_048_576,
         max_eval_operations=100_000,
         max_step_environment_entries=50,
-        accept_unreleased_env_params=True,
     )
     loaded = pickle.loads(pickle.dumps(limits))
     assert loaded.max_step_environment_entries == 50
-    assert loaded.accept_unreleased_env_params is True
     assert loaded == limits
     assert loaded.max_step_count == 10
     assert loaded.max_env_count == 5
@@ -288,16 +285,15 @@ def test_caller_limits_equality_negative():
     assert a != b
     assert a != c
     # repr writes Python, not Rust's ``Some(..)``.
-    assert repr(CallerLimits(max_step_count=5, accept_unreleased_env_params=True)) == (
+    assert repr(CallerLimits(max_step_count=5)) == (
         "CallerLimits(max_step_count=5, max_env_count=None, max_task_count=None, "
         "max_step_script_size=None, max_environment_size=None, max_template_size=None, "
         "max_resolved_arg_len=None, max_resolved_data_len=None, "
         "max_eval_memory_bytes=None, max_eval_operations=None, "
-        "max_step_environment_entries=None, accept_unreleased_env_params=True)"
+        "max_step_environment_entries=None)"
     )
-    # The two fields openjd-model 0.18.0 added take part in equality too.
+    # The field openjd-model 0.18.0 added takes part in equality too.
     assert CallerLimits(max_step_environment_entries=1) != c
-    assert CallerLimits(accept_unreleased_env_params=True) != c
 
 
 def test_validation_context_equality_after_pickle():

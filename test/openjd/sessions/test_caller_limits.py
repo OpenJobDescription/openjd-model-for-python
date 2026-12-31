@@ -21,6 +21,7 @@ import time
 from typing import Any, Optional
 
 from openjd._openjd_rs import ActionState, CallerLimits, Session, deserialize_step
+from openjd.expr import SerializedSymbolTable
 
 
 def _step(arg: str) -> Any:
@@ -28,6 +29,7 @@ def _step(arg: str) -> Any:
     return deserialize_step(
         {
             "name": "S",
+            "resolvedSymTab": [],
             "script": {"actions": {"onRun": {"command": "echo", "args": [arg]}}},
         }
     )
@@ -41,7 +43,9 @@ def _run_task(arg: str, caller_limits: Optional[CallerLimits]) -> tuple[ActionSt
         caller_limits=caller_limits,
     )
     try:
-        session.run_task(step_script=_step(arg).script)
+        session.run_task(
+            step_script=_step(arg).script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         deadline = time.monotonic() + 30
         while time.monotonic() < deadline:
             status = session.action_status

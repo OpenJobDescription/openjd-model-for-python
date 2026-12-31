@@ -218,8 +218,10 @@ class TestMemoryAccountingInOpenjdExpr0_10_1:  # noqa: N801
             pytest.param(
                 "['A' * 600000 for x in [1, 2, 3]]",
                 1500000,
-                1800576,
-                "^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~",
+                # openjd-expr 0.19.0 (openjd-rs#644) checks the third body's
+                # string before it is built, so the error points at it.
+                1800712,
+                " ~~~~^~~~~~~~",
                 id="comprehension iterable charged once (0.10.0: 1800768)",
             ),
             pytest.param(
@@ -343,13 +345,13 @@ class TestMemoryAccountingInOpenjdExpr0_10_1:  # noqa: N801
 
 
 class TestRegexCacheMemory:
-    """openjd-expr 0.18.1 (openjd-rs#368) bounds the regex cache at 32 patterns
-    per evaluation and charges each cached pattern 1 MiB (the compiled-size
-    limit) plus its length to the memory budget. Before, the cache was not
-    counted, so an expression that also allocates can now exceed a
-    ``memory_limit`` it fit in. A pattern that would not fit the remaining
-    budget is compiled for one call and not cached or counted. The operation
-    side is pinned in ``test_string_operation_counting.py``."""
+    """openjd-expr bounds the regex cache at 32 patterns per evaluation
+    (openjd-rs#368) and charges each cached pattern at least 1 MiB (the
+    compiled-size limit) plus its length to the memory budget. A regex
+    compiled uncached is charged the same while its function runs
+    (openjd-rs#644), so every regex function needs room for one entry, and
+    the cache gives up its entries when a value needs their memory. The
+    operation side is pinned in ``test_string_operation_counting.py``."""
 
     MIB = 1 << 20
 
@@ -358,29 +360,38 @@ class TestRegexCacheMemory:
         assert result.value.item() is True
         assert result.peak_memory >= self.MIB
 
-    def test_a_pattern_that_does_not_fit_is_not_cached(self) -> None:
-        """The same expression peaks at 1 MiB or more with no limit, so the low
-        peak under a 500 kB limit means the pattern was compiled for the call
-        and not cached, not that regexes are never charged."""
+    def test_a_regex_needs_room_for_one_entry(self) -> None:
+        """A regex function charges at least one compiled cache entry
+        (1 MiB plus the pattern), even when the pattern does not fit the
+        budget, so a 500 kB limit fails."""
         expr = parse_expression("re_search('abc', 'b') != null")
         assert expr.evaluate_with_metrics().peak_memory >= 1 << 20
-        result = expr.evaluate_with_metrics(memory_limit=500_000)
-        assert result.value.item() is True
-        assert result.peak_memory < 1000
+        with pytest.raises(ExpressionError) as excinfo:
+            expr.evaluate_with_metrics(memory_limit=500_000)
+        assert str(excinfo.value) == _memory_error(
+            1048777, 500000, "re_search('abc', 'b') != null", "^~~~~~~~~~~~~~~~~~~~~"
+        )
 
-    def test_cached_regex_counts_toward_memory_limit(self) -> None:
+    def test_a_larger_memory_limit_never_fails_where_a_smaller_one_passes(self) -> None:
+        """A regex always needs room for one entry, so the 300 kB limit fails,
+        and a cached one gives way to values, so the larger limit passes."""
+        text = "re_search('abc', 'b') != null and len(string(round(1.0, 200000))) > 0"
+        expr = parse_expression(text)
+        with pytest.raises(ExpressionError) as excinfo:
+            expr.evaluate(memory_limit=300_000)
+        assert str(excinfo.value) == _memory_error(1048777, 300000, text, "^~~~~~~~~~~~~~~~~~~~~")
+        assert expr.evaluate(memory_limit=1_098_576).item() is True
+
+    def test_a_cached_regex_is_evicted_for_a_value(self) -> None:
+        """The cached pattern and the list do not fit 1.5 MB together, so the
+        cache drops the entry when the list needs its memory."""
         alone = "len([x for x in range(4000)]) > 0"
         assert parse_expression(alone).evaluate(memory_limit=1_500_000).item() is True
 
         expr = "re_search('a', 'a') != null and len([x for x in range(4000)]) > 0"
-        with pytest.raises(ExpressionError) as excinfo:
-            parse_expression(expr).evaluate(memory_limit=1_500_000)
-        assert str(excinfo.value) == _memory_error(
-            1572929,
-            1500000,
-            expr,
-            "                                    ^~~~~~~~~~~~~~~~~~~~~~~~",
-        )
+        result = parse_expression(expr).evaluate_with_metrics(memory_limit=1_500_000)
+        assert result.value.item() is True
+        assert result.peak_memory <= 1_500_000
 
     @staticmethod
     def _peak_with_patterns(count: int) -> int:

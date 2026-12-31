@@ -353,6 +353,29 @@ divergence flagged in §8.
   normalizing. openjd-specifications#191 (§2.2, §2.12) makes the v1
   behaviour normative, so v0 is the side to fix. Pinned as strict xfails in
   `test/openjd/model_v1/test_known_gaps.py`.
+* **ENV_PARAMS (RFC 0010)** — v1 supports it (openjd-model 0.19.0,
+  openjd-rs#684): decoding accepts it when `supported_extensions` names it,
+  `create_job` acts on it, and the Job-side types, `check_environment_templates`,
+  `known_environment_statuses`, `EnvironmentParameterValues.environment_symbol_table`
+  and `is_environment_parameter_symbol` have no v0 counterpart. v0 does not support it: decoding a template that
+  lists it raises `Unsupported extension names: ENV_PARAMS`, pinned in
+  `test/openjd/model_v0/test_env_params_unsupported.py`. This is a deliberate
+  divergence, since v0 is the reference that v1 replaces, so there is no
+  `test_known_gaps.py` entry for it.
+* **Attached Environment Templates in `create_job`** — for every template,
+  ENV_PARAMS or not, v1 `create_job` attaches its `environment_templates`
+  (openjd-model 0.19.0, openjd-rs#680): `Job.job_environments` starts with
+  the attached Environments and `Job.job_environment_documents` names them.
+  v0 reads them only for their Job Parameter definitions.
+* **`merge_job_parameter_definitions` `source`** — v1 names an Environment
+  Template's definition `EnvironmentTemplate[i]`, or its label. v0 gives
+  `EnvironmentTemplate for <name>`.
+* **Unsupported extension class** — for any extension the caller does not
+  support, v1 raises `ModelValidationError`, as openjd-model reports it with
+  its other validation errors, and v0 raises `DecodeValidationError`. The
+  `extensions: Unsupported extension names: ...` line is the same; the
+  heading differs (v0 writes `1 validation errors`).
+  Documented in `specs/python-model-interface.md` ("ENV_PARAMS").
 
 ## 6. Build and Test Results
 

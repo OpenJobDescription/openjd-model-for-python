@@ -1,22 +1,17 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Which symbol table an environment's actions resolve against when the caller
-gives no ``resolved_symtab``, through openjd-sessions 0.12.1.
+"""Which symbol table an environment's actions resolve against.
 
-openjd-rs#632 changed both calls:
-
+- ``enter_environment`` and ``run_task`` take the action's full symbol table
+  (``resolved_symtab``, required). The session builds no ``Param.*`` or
+  ``RawParam.*`` from its job parameter values, except the path-mapped
+  ``Param.*`` of PATH and LIST[PATH] parameters. Every ``Environment`` from
+  ``create_job``, a Step Environment's included, carries its own symbol table;
+  one from ``create_environment`` without job parameter values carries an
+  empty one.
 - ``exit_environment`` with no ``resolved_symtab`` resolves ``onExit`` against
-  the table the environment was entered with. Before, it built a table from
-  the session's job parameter values, so an exit after an enter with an
-  explicit table saw different values, or failed when the session had no
-  value for the parameter.
-- ``enter_environment`` with no ``resolved_symtab`` resolves an ``Environment``
-  from ``create_job`` against the environment's own table, so ``Job.Name``
-  works in its ``variables``, ``onEnter`` and ``onExit``. Before, the enter
-  failed with ``Undefined variable: 'Job.Name'``. An ``Environment`` from
-  ``create_environment`` has no table of its own, so it still resolves
-  against the job parameter values.
+  the symbol table the environment was entered with.
 
 What ``exit_environment`` does with a ``resolved_symtab`` it can't use is in
 ``test_failed_actions.py``.
@@ -24,6 +19,7 @@ What ``exit_environment`` does with a ``resolved_symtab`` it can't use is in
 
 from __future__ import annotations
 
+import json
 import sys
 import time
 from pathlib import Path
@@ -40,6 +36,7 @@ from openjd._openjd_rs import (
     create_environment,
     create_job,
     decode_environment_template,
+    deserialize_step,
     decode_job_template,
     preprocess_job_parameters,
 )
@@ -120,7 +117,9 @@ def test_exit_without_a_table_uses_the_enter_time_table(
         session.cleanup()
 
 
-def test_a_job_environment_entered_without_a_table_resolves_job_name(tmp_path: Path) -> None:
+def test_a_job_environment_entered_with_its_own_symbol_table_resolves_job_name(
+    tmp_path: Path,
+) -> None:
     out = tmp_path / "out.txt"
     job_template = decode_job_template(
         supported_extensions=["EXPR"],
@@ -155,7 +154,9 @@ def test_a_job_environment_entered_without_a_table_resolves_job_name(tmp_path: P
         session_root_directory=str(tmp_path),
     )
     try:
-        identifier = session.enter_environment(environment=environment)
+        identifier = session.enter_environment(
+            environment=environment, resolved_symtab=environment.resolved_symtab
+        )
         _settle(session)
         _assert_succeeded(session)
         session.exit_environment(identifier=identifier)
@@ -166,10 +167,10 @@ def test_a_job_environment_entered_without_a_table_resolves_job_name(tmp_path: P
         session.cleanup()
 
 
-def test_a_step_environment_needs_the_step_table_for_job_name(tmp_path: Path) -> None:
-    """A Step Environment from ``create_job`` has no table of its own (unchanged
-    by openjd-rs#632), so entered without one ``Job.Name`` is undefined.
-    ``step.resolved_symtab`` resolves it."""
+def test_a_step_environment_carries_its_own_symbol_table(tmp_path: Path) -> None:
+    """A Step Environment from ``create_job`` carries the symbols of its Step's
+    scope that it reads, so entered with its own symbol table ``Job.Name``
+    resolves, as it does with ``step.resolved_symtab``."""
     out = tmp_path / "out.txt"
     job_template = decode_job_template(
         supported_extensions=["EXPR"],
@@ -198,16 +199,15 @@ def test_a_step_environment_needs_the_step_table_for_job_name(tmp_path: Path) ->
     environment = step.step_environments[0]
     session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
     try:
-        session.enter_environment(environment=environment)
-        _settle(session)
-        status = session.action_status
-        assert status is not None
-        assert (status.state, status.fail_message) == (
-            ActionState.FAILED,
-            "Failed to resolve argument: Undefined variable: 'Job.Name'.\n  Job.Name\n  ~~~~^~~~",
+        session.enter_environment(
+            environment=environment, resolved_symtab=environment.resolved_symtab
         )
+        _settle(session)
+        _assert_succeeded(session)
+        assert out.read_text() == "enter|TJ\n"
     finally:
         session.cleanup()
+    out.unlink()
     session = Session(
         session_id="s2", job_parameter_values={}, session_root_directory=str(tmp_path)
     )
@@ -220,11 +220,13 @@ def test_a_step_environment_needs_the_step_table_for_job_name(tmp_path: Path) ->
         session.cleanup()
 
 
-def test_a_standalone_environment_entered_without_a_table_uses_the_job_parameters(
+def test_a_standalone_environment_without_job_parameter_values_has_no_job_symbols(
     tmp_path: Path,
 ) -> None:
-    """``create_environment`` builds no table, so the session's job parameter
-    values are what the environment sees, on enter and on exit."""
+    """``create_environment`` without ``job_parameter_values`` gives an empty
+    symbol table, and the session builds no ``Param.*`` from its own job
+    parameter values, so ``Param.X`` is undefined even though the session has
+    a value for it."""
     out = tmp_path / "out.txt"
     session = Session(
         session_id="s",
@@ -232,24 +234,36 @@ def test_a_standalone_environment_entered_without_a_table_uses_the_job_parameter
         session_root_directory=str(tmp_path),
     )
     try:
-        identifier = session.enter_environment(environment=_param_x_environment(out))
+        environment = _param_x_environment(out)
+        assert environment.resolved_symtab.to_json_str() == "[]"
+        session.enter_environment(
+            environment=environment, resolved_symtab=environment.resolved_symtab
+        )
         _settle(session)
-        _assert_succeeded(session)
-        session.exit_environment(identifier=identifier)
-        _settle(session)
-        _assert_succeeded(session)
-        assert out.read_text() == "enter|from-session\nexit|from-session\n"
+        status = session.action_status
+        assert status is not None
+        assert (status.state, status.fail_message) == (
+            ActionState.FAILED,
+            "Failed to resolve argument: Undefined variable: 'Param.X'.\n  Param.X\n  ~~~~~~^",
+        )
     finally:
         session.cleanup()
 
 
-def test_an_environment_template_wrap_hook_sees_its_own_parameters(tmp_path: Path) -> None:
-    """A wrap hook reads its own ``Param.*`` from the wrap Environment's table.
-    Since openjd-rs#632 a Job Environment from ``create_job`` is entered with
-    its own filtered table, so a wrap Environment with no table of its own
-    lost ``Param.Prefix`` and the enter failed with ``Undefined variable:
-    'Param.Prefix'``. ``create_environment(..., job_parameter_values=...)``
-    gives the wrap Environment the table ``openjd run`` gives it."""
+@pytest.mark.parametrize("from_create_job", [True, False])
+def test_an_environment_template_wrap_hook_sees_its_own_parameters(
+    tmp_path: Path, from_create_job: bool
+) -> None:
+    """A wrap hook reads its own ``Param.*`` from the wrap Environment's symbol
+    table. A Job Environment from ``create_job`` is entered with its own
+    filtered symbol table (openjd-rs#632), so a wrap Environment whose own
+    symbol table is empty (``create_environment`` without
+    ``job_parameter_values``) has no ``Param.Prefix``.
+    ``create_environment(..., job_parameter_values=...)`` gives the wrap
+    Environment the symbol table ``openjd run`` gives it, and ``create_job``
+    attaches the Environment Template (openjd-rs#680), so
+    ``job.job_environments`` starts with the wrap Environment and its own
+    symbol table."""
     out = tmp_path / "out.txt"
     env_template = decode_environment_template(
         supported_extensions=["WRAP_ACTIONS", "EXPR"],
@@ -292,13 +306,20 @@ def test_an_environment_template_wrap_hook_sees_its_own_parameters(tmp_path: Pat
         environment_templates=[env_template],
     )
     assert job.job_environments is not None
-    wrap = create_environment(env_template, job_parameter_values=values)
+    assert [e.name for e in job.job_environments] == ["Wrap", "Inner"]
+    wrap = (
+        job.job_environments[0]
+        if from_create_job
+        else create_environment(env_template, job_parameter_values=values)
+    )
     session = Session(
         session_id="s", job_parameter_values=values, session_root_directory=str(tmp_path)
     )
     try:
-        for environment in (wrap, job.job_environments[0]):
-            session.enter_environment(environment=environment)
+        for environment in (wrap, job.job_environments[1]):
+            session.enter_environment(
+                environment=environment, resolved_symtab=environment.resolved_symtab
+            )
             _settle(session)
             _assert_succeeded(session)
         assert out.read_text() == "wrap|pv\n"
@@ -343,7 +364,9 @@ def test_create_environment_converts_values_to_their_types(
     # `05` or fails on the arithmetic or the condition.
     session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
     try:
-        session.enter_environment(environment=environment)
+        session.enter_environment(
+            environment=environment, resolved_symtab=environment.resolved_symtab
+        )
         _settle(session)
         _assert_succeeded(session)
         assert out.read_text() == expected + "\n"
@@ -392,3 +415,103 @@ def test_create_environment_refuses_a_declared_parameter_without_a_value() -> No
             },
         )
     assert str(excinfo.value) == "Values missing for required job parameters: A, D"
+
+
+def test_enter_environment_and_run_task_require_a_symbol_table(tmp_path: Path) -> None:
+    """``resolved_symtab`` is a required keyword argument of both calls."""
+    environment = _param_x_environment(tmp_path / "out.txt")
+    session = Session(session_id="s", job_parameter_values={}, session_root_directory=str(tmp_path))
+    try:
+        with pytest.raises(TypeError) as excinfo:
+            session.enter_environment(environment=environment)  # type: ignore[call-arg]
+        assert str(excinfo.value) == (
+            "Session.enter_environment() missing 1 required keyword argument: 'resolved_symtab'"
+        )
+        step = deserialize_step(
+            {
+                "name": "S",
+                "resolvedSymTab": [],
+                "script": {"actions": {"onRun": {"command": "true"}}},
+            }
+        )
+        with pytest.raises(TypeError) as excinfo:
+            session.run_task(step_script=step.script)  # type: ignore[call-arg]
+        assert str(excinfo.value) == (
+            "Session.run_task() missing 1 required keyword argument: 'resolved_symtab'"
+        )
+    finally:
+        session.cleanup()
+
+
+@pytest.mark.parametrize(
+    "value, error",
+    [
+        (None, "missing field `resolvedSymTab`"),
+        (
+            "null",
+            "invalid type: null, expected a JSON array of symbol table entries for `resolvedSymTab`",
+        ),
+    ],
+)
+def test_a_step_without_a_symbol_table_array_does_not_deserialize(value: Any, error: str) -> None:
+    """A Step's ``resolvedSymTab`` must be a JSON array: ``deserialize_step``
+    refuses a Step without it, or with it ``null``, naming the field."""
+    step: dict[str, Any] = {"name": "S", "script": {"actions": {"onRun": {"command": "true"}}}}
+    if value is not None:
+        step["resolvedSymTab"] = json.loads(value)
+    with pytest.raises(ValueError) as excinfo:
+        deserialize_step(step)
+    assert str(excinfo.value).startswith(f"failed to deserialize Step: {error} at line ")
+
+
+def test_a_path_job_parameters_raw_param_comes_from_the_symbol_table(tmp_path: Path) -> None:
+    """The Session builds only the path-mapped ``Param.*`` of a PATH job
+    parameter; ``RawParam.*`` is the symbol table's, as ``create_job`` writes
+    it: a string, so ``RawParam.P.upper()`` works."""
+    out = tmp_path / "out.txt"
+    job_template = decode_job_template(
+        template={
+            "specificationVersion": "jobtemplate-2023-09",
+            "extensions": ["EXPR"],
+            "name": "J",
+            "parameterDefinitions": [{"name": "P", "type": "PATH"}],
+            "steps": [
+                {
+                    "name": "S",
+                    "script": {
+                        "actions": {
+                            "onRun": _writer(out, "{{Param.P}}", "{{ RawParam.P.upper() }}")
+                        }
+                    },
+                }
+            ],
+        },
+        supported_extensions=["EXPR"],
+    )
+    step = create_job(job_template=job_template, job_parameter_values={"P": "/a/b"}).steps[0]
+    assert json.loads(step.resolved_symtab.to_json_str()) == [
+        {"name": "RawParam.P", "type": "string", "value": "/a/b"}
+    ]
+    session = Session(
+        session_id="s",
+        job_parameter_values={"P": {"type": "PATH", "value": "/a/b"}},
+        session_root_directory=str(tmp_path),
+    )
+    try:
+        session.run_task(step_script=step.script, resolved_symtab=step.resolved_symtab)
+        _settle(session)
+        _assert_succeeded(session)
+        # Param.P is the path in the host's format; RawParam.P is the value as given.
+        mapped = "\\a\\b" if sys.platform == "win32" else "/a/b"
+        assert out.read_text() == f"{mapped}|/A/B\n"
+        # Without the symbol table's entry, RawParam.P is undefined.
+        session.run_task(
+            step_script=step.script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
+        _settle(session)
+        status = session.action_status
+        assert status is not None and status.state == ActionState.FAILED
+        assert status.fail_message is not None
+        assert "Undefined variable: 'RawParam.P'" in status.fail_message
+    finally:
+        session.cleanup()

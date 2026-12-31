@@ -5,10 +5,8 @@
 //!
 //! Mirror `openjd_model::template::{EnvironmentActivation, ExprField,
 //! EnvironmentParameterDefinition, EnvironmentParameterValue,
-//! EnvironmentParameterValueMap}`. openjd-model 0.18.0 decodes these
-//! fields but does not yet act on them at job creation, and it marks the
-//! extension unstable: decoding accepts a template that lists
-//! `ENV_PARAMS` only with `CallerLimits(accept_unreleased_env_params=True)`.
+//! EnvironmentParameterValueMap}`. The job-side types, and the functions
+//! that take attached Environment Templates, are in `env_params_job.rs`.
 //!
 //! `EnvironmentParameterValue` and `EnvironmentParameterValueMap` have no
 //! pyclass. A value is an `openjd.expr.FormatString` (a string containing

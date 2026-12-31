@@ -37,6 +37,7 @@ from openjd._openjd_rs import (
     decode_environment_template,
     deserialize_step,
 )
+from openjd.expr import SerializedSymbolTable
 
 # Registered at runtime by `register_renamed_exception`; the type stub doesn't
 # declare the exception classes.
@@ -48,7 +49,13 @@ def _python(code: str) -> dict[str, Any]:
 
 
 def _step_script(code: str) -> Any:
-    return deserialize_step({"name": "S", "script": {"actions": {"onRun": _python(code)}}}).script
+    return deserialize_step(
+        {
+            "name": "S",
+            "resolvedSymTab": [],
+            "script": {"actions": {"onRun": _python(code)}},
+        }
+    ).script
 
 
 def _environment(name: str = "E", *, extensions: Optional[list[str]] = None, **actions: Any) -> Any:
@@ -109,11 +116,20 @@ def _make_ending_only(session: Session) -> str:
     """Enter an environment, fail a task in it, and exit it with
     ``keep_session_running=True``. Returns the identifier of a second, outer
     environment that is still entered."""
-    outer = session.enter_environment(environment=_environment("Outer", onEnter=_python("")))
+    outer = session.enter_environment(
+        environment=_environment("Outer", onEnter=_python("")),
+        resolved_symtab=_environment("Outer", onEnter=_python("")).resolved_symtab,
+    )
     _settle(session)
-    inner = session.enter_environment(environment=_environment("Inner", onEnter=_python("")))
+    inner = session.enter_environment(
+        environment=_environment("Inner", onEnter=_python("")),
+        resolved_symtab=_environment("Inner", onEnter=_python("")).resolved_symtab,
+    )
     _settle(session)
-    session.run_task(step_script=_step_script("raise SystemExit(1)"))
+    session.run_task(
+        step_script=_step_script("raise SystemExit(1)"),
+        resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+    )
     _settle(session)
     session.exit_environment(identifier=inner, keep_session_running=True)
     _settle(session)
@@ -135,7 +151,8 @@ class TestOnAnEndingOnlySession:
         _assert_refused(
             session,
             lambda: session.run_task(
-                step_script=_step_script(f"open({str(marker)!r}, 'w').close()")
+                step_script=_step_script(f"open({str(marker)!r}, 'w').close()"),
+                resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
             ),
             self._MESSAGE,
         )
@@ -146,7 +163,10 @@ class TestOnAnEndingOnlySession:
         _make_ending_only(session)
         _assert_refused(
             session,
-            lambda: session.enter_environment(environment=_environment(onEnter=_python(""))),
+            lambda: session.enter_environment(
+                environment=_environment(onEnter=_python("")),
+                resolved_symtab=_environment(onEnter=_python("")).resolved_symtab,
+            ),
             self._MESSAGE,
         )
 
@@ -178,7 +198,9 @@ class TestClearEndingOnly:
         assert session.state == SessionState.READY
         assert _status(session) == status
         assert session.environments_entered == [outer]
-        session.run_task(step_script=_step_script(""))
+        session.run_task(
+            step_script=_step_script(""), resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         _settle(session)
         new_status = session.action_status
         assert new_status is not None and new_status.state == ActionState.SUCCESS
@@ -187,7 +209,10 @@ class TestClearEndingOnly:
     def test_a_failed_action_makes_it_ending_only_again(self, session: Session) -> None:
         _make_ending_only(session)
         session.clear_ending_only()
-        session.run_task(step_script=_step_script("raise SystemExit(1)"))
+        session.run_task(
+            step_script=_step_script("raise SystemExit(1)"),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         _settle(session)
         assert session.state == SessionState.READY_ENDING
 
@@ -199,7 +224,10 @@ class TestClearEndingOnly:
         )
 
     def test_refused_while_an_action_runs(self, session: Session) -> None:
-        session.run_task(step_script=_step_script("import time; time.sleep(30)"))
+        session.run_task(
+            step_script=_step_script("import time; time.sleep(30)"),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         try:
             assert session.state == SessionState.RUNNING
             _assert_refused(
@@ -222,12 +250,18 @@ class TestWhileAnActionRuns:
         "call, message",
         [
             pytest.param(
-                lambda s: s.run_task(step_script=_step_script("")),
+                lambda s: s.run_task(
+                    step_script=_step_script(""),
+                    resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+                ),
                 "Session must be in READY state, current: RUNNING",
                 id="run_task",
             ),
             pytest.param(
-                lambda s: s.enter_environment(environment=_environment(onEnter=_python(""))),
+                lambda s: s.enter_environment(
+                    environment=_environment(onEnter=_python("")),
+                    resolved_symtab=_environment(onEnter=_python("")).resolved_symtab,
+                ),
                 "Session must be in READY state, current: RUNNING",
                 id="enter_environment",
             ),
@@ -246,7 +280,10 @@ class TestWhileAnActionRuns:
     def test_a_second_action(
         self, session: Session, call: Callable[[Session], object], message: str
     ) -> None:
-        session.run_task(step_script=_step_script("import time; time.sleep(30)"))
+        session.run_task(
+            step_script=_step_script("import time; time.sleep(30)"),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         try:
             assert session.state == SessionState.RUNNING
             assert issubclass(SessionError, RuntimeError)
@@ -265,9 +302,15 @@ class TestOtherRefusals:
         )
 
     def test_exit_out_of_order(self, session: Session) -> None:
-        first = session.enter_environment(environment=_environment("A", onEnter=_python("")))
+        first = session.enter_environment(
+            environment=_environment("A", onEnter=_python("")),
+            resolved_symtab=_environment("A", onEnter=_python("")).resolved_symtab,
+        )
         _settle(session)
-        second = session.enter_environment(environment=_environment("B", onEnter=_python("")))
+        second = session.enter_environment(
+            environment=_environment("B", onEnter=_python("")),
+            resolved_symtab=_environment("B", onEnter=_python("")).resolved_symtab,
+        )
         _settle(session)
         _assert_refused(
             session,
@@ -276,12 +319,18 @@ class TestOtherRefusals:
         )
 
     def test_enter_a_duplicate_identifier(self, session: Session) -> None:
-        session.enter_environment(environment=_environment(onEnter=_python("")), identifier="A")
+        session.enter_environment(
+            environment=_environment(onEnter=_python("")),
+            identifier="A",
+            resolved_symtab=_environment(onEnter=_python("")).resolved_symtab,
+        )
         _settle(session)
         _assert_refused(
             session,
             lambda: session.enter_environment(
-                environment=_environment(onEnter=_python("")), identifier="A"
+                environment=_environment(onEnter=_python("")),
+                identifier="A",
+                resolved_symtab=_environment(onEnter=_python("")).resolved_symtab,
             ),
             "Environment A has already been entered in this Session.",
         )
@@ -293,11 +342,17 @@ class TestOtherRefusals:
                 name, extensions=["EXPR", "WRAP_ACTIONS"], **{h: _python("") for h in hooks}
             )
 
-        session.enter_environment(environment=wrap_environment("W1"))
+        session.enter_environment(
+            environment=wrap_environment("W1"),
+            resolved_symtab=wrap_environment("W1").resolved_symtab,
+        )
         _settle(session)
         _assert_refused(
             session,
-            lambda: session.enter_environment(environment=wrap_environment("W2")),
+            lambda: session.enter_environment(
+                environment=wrap_environment("W2"),
+                resolved_symtab=wrap_environment("W2").resolved_symtab,
+            ),
             "RFC 0008: a session may have at most one Environment defining wrap hooks "
             "(onWrapEnvEnter / onWrapTaskRun / onWrapEnvExit). Environment 'W1' already "
             "defines wrap hooks; cannot also enter 'W2'.",
@@ -344,7 +399,9 @@ class TestCancelAction:
         """The crate's ``InvalidState``, whether or not an action has run."""
         message = "Session must be in RUNNING state, current: READY"
         _assert_refused(session, session.cancel_action, message)
-        session.run_task(step_script=_step_script(""))
+        session.run_task(
+            step_script=_step_script(""), resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         _settle(session)
         _assert_refused(session, session.cancel_action, message)
 
@@ -364,6 +421,7 @@ class TestCancelAction:
         script = deserialize_step(
             {
                 "name": "S",
+                "resolvedSymTab": [],
                 "script": {
                     "actions": {
                         "onRun": {
@@ -377,7 +435,9 @@ class TestCancelAction:
                 },
             }
         ).script
-        session.run_task(step_script=script)
+        session.run_task(
+            step_script=script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         deadline = time.monotonic() + 10
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -404,13 +464,22 @@ class TestCancelAction:
     @pytest.mark.parametrize(
         "start",
         [
-            pytest.param(lambda s: s.run_task(step_script=_step_script(_SLEEP)), id="run_task"),
+            pytest.param(
+                lambda s: s.run_task(
+                    step_script=_step_script(_SLEEP),
+                    resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+                ),
+                id="run_task",
+            ),
             pytest.param(
                 lambda s: s.run_subprocess(command=sys.executable, args=["-c", _SLEEP]),
                 id="run_subprocess",
             ),
             pytest.param(
-                lambda s: s.enter_environment(environment=_environment(onEnter=_python(_SLEEP))),
+                lambda s: s.enter_environment(
+                    environment=_environment(onEnter=_python(_SLEEP)),
+                    resolved_symtab=_environment(onEnter=_python(_SLEEP)).resolved_symtab,
+                ),
                 id="enter_environment",
             ),
         ],
@@ -490,8 +559,16 @@ class TestCancelAction:
         action: dict[str, Any] = _python(ignore_notify)
         if cancelation is not None:
             action["cancelation"] = cancelation
-        script = deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
-        session.run_task(step_script=script)
+        script = deserialize_step(
+            {
+                "name": "S",
+                "resolvedSymTab": [],
+                "script": {"actions": {"onRun": action}},
+            }
+        ).script
+        session.run_task(
+            step_script=script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         deadline = time.monotonic() + 10
         while not marker.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -510,10 +587,16 @@ class TestAcceptedCalls:
     ``action_status`` describing the new action, not the previous one."""
 
     def test_run_task_reports_the_new_action(self, session: Session) -> None:
-        session.run_task(step_script=_step_script("raise SystemExit(1)"))
+        session.run_task(
+            step_script=_step_script("raise SystemExit(1)"),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         _settle(session)
         session.clear_ending_only()
-        session.run_task(step_script=_step_script("import time; time.sleep(0.5)"))
+        session.run_task(
+            step_script=_step_script("import time; time.sleep(0.5)"),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         status = session.action_status
         assert status is not None
         assert status.state == ActionState.RUNNING
@@ -533,7 +616,9 @@ class TestAcceptedCalls:
                 }
             )
         )
-        identifier = session.enter_environment(environment=environment)
+        identifier = session.enter_environment(
+            environment=environment, resolved_symtab=environment.resolved_symtab
+        )
         status = session.action_status
         assert status is not None and status.state == ActionState.SUCCESS
         assert session.state == SessionState.READY
@@ -602,10 +687,10 @@ class CancelOnBanner(logging.Handler):
 logging.getLogger().addHandler(CancelOnBanner())
 logging.getLogger().setLevel(logging.INFO)
 session = Session(session_id="s", job_parameter_values={}, session_root_directory=sys.argv[1])
-script = deserialize_step(
-    {"name": "S", "script": {"actions": {"onRun": {"command": sys.executable, "args": ["-c", ""]}}}}
-).script
-session.run_task(step_script=script)
+step = deserialize_step(
+    {"name": "S", "resolvedSymTab": [], "script": {"actions": {"onRun": {"command": sys.executable, "args": ["-c", ""]}}}}
+)
+session.run_task(step_script=step.script, resolved_symtab=step.resolved_symtab)
 while session.state == SessionState.RUNNING:
     time.sleep(0.02)
 session.cleanup()
@@ -641,11 +726,11 @@ class SlowOnBanner(logging.Handler):
 logging.getLogger().addHandler(SlowOnBanner())
 logging.getLogger().setLevel(logging.INFO)
 session = Session(session_id="s", job_parameter_values={}, session_root_directory=sys.argv[1])
-script = deserialize_step(
-    {"name": "S", "script": {"actions": {"onRun": {
+step = deserialize_step(
+    {"name": "S", "resolvedSymTab": [], "script": {"actions": {"onRun": {
         "command": sys.executable, "args": ["-c", "import time; time.sleep(30)"]}}}}
-).script
-session.run_task(step_script=script)
+)
+session.run_task(step_script=step.script, resolved_symtab=step.resolved_symtab)
 session.cancel_action()
 while session.state in (SessionState.RUNNING, SessionState.CANCELING):
     time.sleep(0.02)

@@ -12,9 +12,9 @@ name = "_openjd_rs"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-openjd-expr = "0.18.1"
-openjd-model = "0.18.0"
-openjd-sessions = "0.12.1"
+openjd-expr = "0.19.1"
+openjd-model = "0.20.0"
+openjd-sessions = "0.14.0"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
 serde_json = "1"
@@ -33,7 +33,7 @@ extension-module = ["pyo3/extension-module"]
 stub-gen = ["pyo3-stub-gen"]
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
 ] }
 

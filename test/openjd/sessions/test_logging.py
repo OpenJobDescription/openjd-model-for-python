@@ -67,6 +67,7 @@ argument_limit = len(sys.executable) + 1
 step = deserialize_step(
     {
         "name": "S",
+        "resolvedSymTab": [],
         "script": {
             "actions": {
                 "onRun": {
@@ -83,7 +84,7 @@ session = Session(
     caller_limits=CallerLimits(max_resolved_arg_len=argument_limit),
 )
 try:
-    session.run_task(step_script=step.script)
+    session.run_task(step_script=step.script, resolved_symtab=step.resolved_symtab)
     deadline = time.monotonic() + 15
     while time.monotonic() < deadline:
         status = session.action_status

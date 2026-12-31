@@ -14,7 +14,6 @@ from typing import Any
 import pytest
 
 from openjd._openjd_rs import (
-    CallerLimits,
     EnvironmentParameterDefinition,
     FormatString,
     TemplateEnvironment,
@@ -266,7 +265,6 @@ def test_a_decoded_job_environment_with_definitions_pickles() -> None:
     jt = decode_job_template(
         template=template,
         supported_extensions=["EXPR", "ENV_PARAMS"],
-        caller_limits=CallerLimits(accept_unreleased_env_params=True),
     )
     assert jt.jobEnvironments is not None
     loaded = pickle.loads(pickle.dumps(jt.jobEnvironments[0]))

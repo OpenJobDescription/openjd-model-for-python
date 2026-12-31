@@ -20,6 +20,8 @@ type in the wrong place.
 
 from __future__ import annotations
 
+import importlib
+
 import pytest
 
 from openjd import _openjd_rs
@@ -125,6 +127,20 @@ EXPECTED_MODULES: dict[str, str] = {
     "HostRequirements": "openjd.model._v1.job",
     "IntTaskParameter": "openjd.model._v1.job",
     "Job": "openjd.model._v1.job",
+    # ENV_PARAMS job-side types
+    "SubmissionWarning": "openjd.model._v1.job",
+    "AttachedEnvironmentTemplate": "openjd.model._v1.template",
+    "DiscardedHostRequirement": "openjd.model._v1.job",
+    "Document": "openjd.model._v1.job",
+    "EnvironmentParameterValues": "openjd.model._v1.job",
+    "EnvironmentRef": "openjd.model._v1.job",
+    "EnvironmentScope": "openjd.model._v1.job",
+    "EnvironmentStatus": "openjd.model._v1.job",
+    "HostRequirementKind": "openjd.model._v1.job",
+    "OptionalEntryNotFound": "openjd.model._v1.job",
+    "StepEnvironmentStatus": "openjd.model._v1.job",
+    "StepEnvironmentStatuses": "openjd.model._v1.job",
+    "SupersedingEnvironment": "openjd.model._v1.job",
     "JobParameter": "openjd.model._v1.job",
     "PathTaskParameter": "openjd.model._v1.job",
     "Step": "openjd.model._v1.job",
@@ -293,6 +309,32 @@ class TestPyClassModules:
 
     # ── regression guards ──
 
+    @pytest.mark.parametrize(
+        ("class_name", "expected_module"),
+        sorted(
+            (name, module)
+            for name, module in EXPECTED_MODULES.items()
+            # openjd-sessions-for-python's `openjd.sessions._v1` wraps some of
+            # these classes (`Session`) in its own; its tests check its exports.
+            if not module.startswith("openjd.sessions.")
+        ),
+        ids=lambda v: v,
+    )
+    def test_class_is_importable_from_its_module(
+        self, class_name: str, expected_module: str
+    ) -> None:
+        # GIVEN a pyclass of this repository's wrapper modules that reports
+        # `expected_module`
+        module = importlib.import_module(expected_module)
+        # THEN that module exports it under its name, so the wrapper's
+        # re-export and the module the class reports agree (the interface
+        # spec names that module, and pickle looks the class up there).
+        assert getattr(module, class_name, None) is getattr(_openjd_rs, class_name), (
+            f"{expected_module} does not export {class_name}; add it to the wrapper's "
+            "imports and __all__."
+        )
+        assert class_name in getattr(module, "__all__", (class_name,))
+
     def test_no_pyclass_reports_builtins(self) -> None:
         """Regression guard: catch any new pyclass added without `module = ...`.
 
@@ -382,3 +424,34 @@ class TestPyClassModules:
             "EXPECTED_EXCEPTION_MODULES (exceptions). Each class is one or "
             "the other:\n  " + "\n  ".join(sorted(overlap))
         )
+
+
+@pytest.mark.parametrize(
+    "name, submodule",
+    [("AttachedEnvironmentTemplate", "template"), ("SubmissionWarning", "job")],
+)
+def test_attachment_types_are_also_at_the_top_level(name: str, submodule: str) -> None:
+    """openjd-model exports both at its crate root, next to the functions that
+    take and return them, so ``openjd.model._v1`` re-exports them as well."""
+    import openjd.model._v1 as v1
+
+    assert name in v1.__all__
+    assert getattr(v1, name) is getattr(
+        importlib.import_module(f"openjd.model._v1.{submodule}"), name
+    )
+
+
+@pytest.mark.parametrize(
+    "name, module",
+    [
+        ("check_environment_templates", "openjd.model._v1"),
+        ("known_environment_statuses", "openjd.model._v1"),
+        ("is_environment_parameter_symbol", "openjd.model._v1.job"),
+    ],
+)
+def test_env_params_function_is_exported_by_its_module(name: str, module: str) -> None:
+    """The interface spec's Module Layout names the module of each ENV_PARAMS
+    function; that module exports it, in its ``__all__``."""
+    exporting = importlib.import_module(module)
+    assert getattr(exporting, name) is getattr(_openjd_rs, name)
+    assert name in exporting.__all__

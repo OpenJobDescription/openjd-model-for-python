@@ -6,13 +6,15 @@ use pyo3::types::PyDict;
 #[cfg(feature = "stub-gen")]
 use pyo3_stub_gen::derive::*;
 
-use openjd_model::template::EnvironmentTemplate;
 use openjd_model::types::JobParameterInputValues;
 use openjd_model::JobParameterType;
 use openjd_model::PathParameterOptions;
 
 use crate::expr::expr_value::py_to_expr_value;
 
+use super::env_params_job::{
+    attached_refs, context_or_default, extract_attachments, PyAttachedEnvironmentTemplateArg,
+};
 use super::errors::model_err_to_py;
 use super::job::{PyEnvironment, PyJob, PyStep};
 use super::template::{PyEnvironmentTemplate, PyJobTemplate};
@@ -51,14 +53,28 @@ fn extract_input_values(py_dict: &Bound<'_, PyDict>) -> PyResult<JobParameterInp
     Ok(result)
 }
 
-fn extract_env_templates(
-    env_templates: Option<Vec<PyEnvironmentTemplate>>,
-) -> Vec<EnvironmentTemplate> {
-    env_templates
-        .map(|v| v.into_iter().map(|e| e.inner).collect())
-        .unwrap_or_default()
-}
-
+/// Create a Job from a Job Template, its Job Parameter values, and the
+/// Environment Templates attached to the submission.
+///
+/// The values go through ``preprocess_job_parameters`` first, against the
+/// Job Template's and the attached Environment Templates' merged
+/// definitions. With ``ENV_PARAMS`` (RFC 0010) each Step of the Job
+/// carries what job creation decided about its Environments
+/// (``Step.environment_statuses``) and the values it enters them with
+/// (``Step.environment_parameters``), and ``Job.job_environments`` starts
+/// with the attached Environments (``Job.job_environment_documents``).
+///
+/// ``environment_templates`` are the Environment Templates the scheduler
+/// attaches to the submission, in the order its Sessions enter them, before
+/// the Job Template's ``jobEnvironments``. Each item is an
+/// ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+/// ``label`` names the document in messages in place of
+/// ``EnvironmentTemplate[i]``; a label that cannot name its document
+/// unambiguously raises ``DecodeValidationError``.
+///
+/// ``validation_context`` defaults to the Job Template's own and must
+/// enable every extension the Job Template declares. Each attachment is
+/// checked under its own profile with the context's caller limits.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -68,10 +84,11 @@ fn extract_env_templates(
 pub(crate) fn py_create_job(
     job_template: &PyJobTemplate,
     job_parameter_values: &Bound<'_, PyDict>,
-    environment_templates: Option<Vec<PyEnvironmentTemplate>>,
+    environment_templates: Option<Vec<PyAttachedEnvironmentTemplateArg>>,
     validation_context: Option<&super::profile::PyValidationContext>,
 ) -> PyResult<PyJob> {
-    let env_templates = extract_env_templates(environment_templates);
+    let owned = extract_attachments(environment_templates);
+    let attached = attached_refs(&owned);
 
     // Match the v0 (pure-Python) reference's behaviour: route the
     // caller-supplied parameter values through ``preprocess_job_parameters``
@@ -106,22 +123,27 @@ pub(crate) fn py_create_job(
     let params = openjd_model::preprocess_job_parameters(
         &job_template.inner,
         &input_values,
-        &env_templates,
+        &attached,
         &path_opts,
     )
     .map_err(model_err_to_py)?;
 
-    // Use the caller-supplied validation_context if given; otherwise
-    // derive the default one from the template's declared profile.
-    let ctx = match validation_context {
-        Some(vc) => vc.inner.clone(),
-        None => job_template.inner.default_validation_context(),
-    };
-    let job =
-        openjd_model::create_job(&job_template.inner, &params, &ctx).map_err(model_err_to_py)?;
+    let ctx = context_or_default(job_template, validation_context);
+    let job = openjd_model::create_job(&job_template.inner, &attached, &params, &ctx)
+        .map_err(model_err_to_py)?;
     Ok(PyJob { inner: job })
 }
 
+/// Resolve Job Parameter values against the merged definitions of the Job
+/// Template and the attached Environment Templates.
+///
+/// ``environment_templates`` are the Environment Templates the scheduler
+/// attaches to the submission, in the order its Sessions enter them, before
+/// the Job Template's ``jobEnvironments``. Each item is an
+/// ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+/// ``label`` names the document in messages in place of
+/// ``EnvironmentTemplate[i]``; a label that cannot name its document
+/// unambiguously raises ``DecodeValidationError``.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -132,13 +154,14 @@ pub(crate) fn py_preprocess_job_parameters(
     py: Python<'_>,
     job_template: &PyJobTemplate,
     job_parameter_values: &Bound<'_, PyDict>,
-    environment_templates: Option<Vec<PyEnvironmentTemplate>>,
+    environment_templates: Option<Vec<PyAttachedEnvironmentTemplateArg>>,
     job_template_dir: std::path::PathBuf,
     current_working_dir: std::path::PathBuf,
     allow_job_template_dir_walk_up: bool,
 ) -> PyResult<Py<PyDict>> {
     let input_values = extract_input_values(job_parameter_values)?;
-    let env_templates = extract_env_templates(environment_templates);
+    let owned = extract_attachments(environment_templates);
+    let attached = attached_refs(&owned);
     // Pass ``job_template_dir`` through verbatim so the upstream
     // diagnostic ("The value supplied for the job template dir, X,
     // is not an absolute path.") names the path the caller actually
@@ -163,7 +186,7 @@ pub(crate) fn py_preprocess_job_parameters(
     let result = openjd_model::preprocess_job_parameters(
         &job_template.inner,
         &input_values,
-        &env_templates,
+        &attached,
         &path_opts,
     )
     .map_err(model_err_to_py)?;
@@ -177,6 +200,16 @@ pub(crate) fn py_preprocess_job_parameters(
     Ok(out.unbind())
 }
 
+/// Merge the Job Parameter definitions of the Job Template and the
+/// attached Environment Templates.
+///
+/// ``environment_templates`` are the Environment Templates the scheduler
+/// attaches to the submission, in the order its Sessions enter them, before
+/// the Job Template's ``jobEnvironments``. Each item is an
+/// ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+/// ``label`` names the document in messages in place of
+/// ``EnvironmentTemplate[i]``; a label that cannot name its document
+/// unambiguously raises ``DecodeValidationError``.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -186,10 +219,11 @@ pub(crate) fn py_preprocess_job_parameters(
 pub(crate) fn py_merge_job_parameter_definitions(
     py: Python<'_>,
     job_template: &PyJobTemplate,
-    environment_templates: Option<Vec<PyEnvironmentTemplate>>,
+    environment_templates: Option<Vec<PyAttachedEnvironmentTemplateArg>>,
 ) -> PyResult<Vec<Py<PyDict>>> {
-    let env_templates = extract_env_templates(environment_templates);
-    let merged = openjd_model::merge_job_parameter_definitions(&job_template.inner, &env_templates)
+    let owned = extract_attachments(environment_templates);
+    let attached = attached_refs(&owned);
+    let merged = openjd_model::merge_job_parameter_definitions(&job_template.inner, &attached)
         .map_err(model_err_to_py)?;
 
     // Collect descriptions by parameter name. The upstream
@@ -201,8 +235,8 @@ pub(crate) fn py_merge_job_parameter_definitions(
     // we walk environment templates first (in order) then the job
     // template last, overwriting on each set description we encounter.
     let mut descriptions: std::collections::HashMap<&str, &str> = std::collections::HashMap::new();
-    for et in &env_templates {
-        if let Some(params) = &et.parameter_definitions {
+    for et in &attached {
+        if let Some(params) = &et.template.parameter_definitions {
             for p in params {
                 if let Some(desc) = p.description() {
                     descriptions.insert(p.name(), desc);
@@ -373,8 +407,17 @@ pub(crate) fn py_evaluate_let_bindings(
 ///
 /// Consumers like the Deadline Cloud worker agent use this to reconstruct
 /// a `Step` object from the wire payload so they can pass its
-/// parameter_space to the step-parameter-space iterator and its script
-/// to `Session.run_task`.
+/// parameter_space to the step-parameter-space iterator, and its script
+/// and `resolved_symtab` to `Session.run_task`.
+///
+/// The Step, and each of its `stepEnvironments`, must carry
+/// `resolvedSymTab` as a JSON array of symbol table entries, as job
+/// creation writes it: a payload where it is missing, `null` or not an
+/// array raises `ValueError`, naming the field; a caller whose payload
+/// carries the symbol table apart from the Step adds it to the dict first.
+/// The ENV_PARAMS fields (`environmentStatuses`,
+/// `environmentParameters`, `discardedHostRequirements`) are optional and
+/// read as written; they are not checked against a Job.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -401,23 +444,25 @@ pub(crate) fn py_deserialize_step(step_dict: &Bound<'_, PyDict>) -> PyResult<PyS
 /// `EnvironmentDetails` boto payload into an `Environment` they can pass to
 /// `Session.enter_environment`.
 ///
-/// Without `job_parameter_values` the `Environment` has no table of its own,
-/// so a `Session` resolves it against the session's job parameter values.
-/// With them (the `dict` that `preprocess_job_parameters` returns, or any
-/// `Session(job_parameter_values=...)` form), it gets the filtered table that
+/// Without `job_parameter_values` the `Environment`'s `resolved_symtab` is
+/// empty, so it suits only an Environment that reads no job-scope symbol:
+/// a `Session` builds no `Param.*` or `RawParam.*` from its own job parameter
+/// values, and `Session.enter_environment` takes the Environment's full
+/// symbol table. With them (the `dict` that `preprocess_job_parameters`
+/// returns, or any `Session(job_parameter_values=...)` form), it gets the
+/// filtered symbol table that
 /// openjd-model's `convert_environment_with_symtab` builds, as `create_job`
 /// gives a Job Environment and `openjd run` gives an Environment Template.
-/// That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
-/// wrap hook in an Environment Template that wraps a Job Environment from
-/// `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
+/// That symbol table is also what an RFC 0008 wrap hook reads its own
+/// `Param.*` from.
 ///
 /// Values other than PATH and LIST[PATH] are converted to their declared
-/// type, as a `Session` converts job parameter values; one that does not
+/// type, as a `Session` converts task parameter values; one that does not
 /// convert raises `ValueError`. Every parameter the template declares needs
 /// a value (the `preprocess_job_parameters` `dict` fills in defaults), or
 /// `ValueError` names the missing ones. Give the `Session` the same values:
 /// the Environment reads `Param.*` of a PATH parameter from the Session and
-/// `RawParam.*` from this table.
+/// `RawParam.*` from this symbol table.
 #[cfg_attr(
     feature = "stub-gen",
     gen_stub_pyfunction(module = "openjd._openjd_rs")
@@ -432,11 +477,11 @@ pub(crate) fn py_create_environment(
         None => openjd_model::convert_environment(&env_template.inner.environment),
         Some(values) => {
             let mut values = crate::sessions::session::extract_job_parameter_values(values)?;
-            // The table replaces the session's values for every parameter
-            // other than PATH and LIST[PATH], so a declared parameter left out
-            // here would be undefined in the Environment even when the Session
-            // has a value for it. Refuse that, as `preprocess_job_parameters`
-            // refuses a missing value; its `dict` fills in defaults.
+            // The Session builds no symbol for a parameter other than PATH and
+            // LIST[PATH], so a declared parameter left out here would be
+            // undefined in the Environment even when the Session has a value
+            // for it. Refuse that, as `preprocess_job_parameters` refuses a
+            // missing value; its `dict` fills in defaults.
             let mut missing: Vec<&str> = env_template
                 .inner
                 .parameter_definitions
@@ -452,11 +497,10 @@ pub(crate) fn py_create_environment(
                     missing.join(", ")
                 )));
             }
-            // A Session converts each non-PATH value to its declared type when
-            // it builds a table from job parameter values, but not the values
-            // of a table an Environment brings with it. Convert them here, as
-            // the Session would, so `{"type": "INT", "value": "05"}` is the
-            // int 5 and not the text "05". PATH and LIST[PATH] stay as given:
+            // A Session does not convert the values of the symbol table it is
+            // given. Convert them here, as job creation does, so
+            // `{"type": "INT", "value": "05"}` is the int 5 and not the text
+            // "05". PATH and LIST[PATH] stay as given:
             // openjd-model leaves their `Param.*` out of this table, and the
             // Session maps them when the Environment is entered.
             for (name, pv) in values.iter_mut() {

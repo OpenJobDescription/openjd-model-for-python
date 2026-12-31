@@ -60,7 +60,9 @@ class TestTemplateSpecificationVersion:
         assert t.specification_version.value == "jobtemplate-2023-09"
 
 
-_UNRELEASED_EXTENSION = "ENV_PARAMS"
+# The one extension the Rust-backed model supports and the pure-Python
+# model does not.
+_RUST_ONLY_EXTENSION = "ENV_PARAMS"
 
 
 def _rust_extension_members() -> set[str]:
@@ -95,21 +97,32 @@ class TestModelExtension:
         # set of 2023-09 extensions. Divergence in either direction is a
         # bug: a missing member means the catch-all aliases it to the
         # wrong extension; an extra member means Python cannot name it.
-        # ENV_PARAMS (openjd-rs#641) is the one exception: openjd-model
-        # decodes it behind an unstable opt-in, and the pure-Python model
-        # does not know it.
+        # ENV_PARAMS is the one exception: openjd-model supports it, and
+        # the pure-Python model does not.
         assert _rust_extension_members() == {e.value for e in ExtensionName} | {
-            _UNRELEASED_EXTENSION
+            _RUST_ONLY_EXTENSION
         }
 
-    def test_the_unreleased_extension_maps_to_itself(self) -> None:
+    def test_the_rust_only_extension_maps_to_itself(self) -> None:
         # ENV_PARAMS has its own member, so a profile that lists it enables
-        # ENV_PARAMS and not, through the catch-all, EXPR. ``from_str``
-        # does not parse it, as openjd-model's ``FromStr`` does not, so an
-        # allowlist built from names cannot enable it by accident.
+        # ENV_PARAMS and not, through the catch-all, EXPR.
         ext = ModelExtension.ENV_PARAMS
-        assert ext.as_str() == ext.name == _UNRELEASED_EXTENSION
-        assert ModelExtension.from_str(_UNRELEASED_EXTENSION) is None
+        assert ext.as_str() == ext.name == _RUST_ONLY_EXTENSION
+        parsed = ModelExtension.from_str(_RUST_ONLY_EXTENSION)
+        assert parsed == ext
+
+    def test_all_lists_every_member_once(self) -> None:
+        names = [e.name for e in ModelExtension.ALL]
+        assert sorted(names) == sorted(_rust_extension_members())
+        assert len(names) == len(set(names))
+
+    def test_all_is_an_immutable_class_constant(self) -> None:
+        # openjd-model's ModelExtension::ALL is a constant; the class
+        # attribute is a tuple so a caller cannot change its contents.
+        assert isinstance(ModelExtension.ALL, tuple)
+        first_read = ModelExtension.ALL
+        assert ModelExtension.ALL is first_read
+        assert ModelExtension.ALL[-1] == ModelExtension.ENV_PARAMS
 
     @pytest.mark.parametrize("name", [e.value for e in ExtensionName])
     def test_name_round_trips_to_its_own_member(self, name: str) -> None:

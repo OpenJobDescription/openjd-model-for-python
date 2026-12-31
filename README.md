@@ -51,6 +51,13 @@ To accept extensions in templates, provide the list of the names you support. Se
 [Open Job Description 2023-09 specification](https://github.com/OpenJobDescription/openjd-specifications/wiki/2023-09-Template-Schemas#1-root-elements)
 for the list of extensions available.
 
+The pure-Python model (`openjd.model`, also `openjd.model.v0`) supports every
+2023-09 extension except `ENV_PARAMS` (RFC 0010, Environment parameters): a
+template that lists `ENV_PARAMS` fails to decode with `Unsupported extension
+names: ENV_PARAMS`, even when `supported_extensions` names it. The Rust-backed
+`openjd.model._v1` supports all of them, `ENV_PARAMS` included;
+`openjd.model._v1.types.ModelExtension.ALL` lists them.
+
 ```python
 from openjd.model import DocumentType, decode_job_template, document_string_to_object
 

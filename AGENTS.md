@@ -81,7 +81,8 @@ Has both a pure-Python implementation (`openjd.model` / `openjd.model.v0`, built
 
 - **Decoding** (`decode.rs`) — `decode_job_template_str/dict`, `decode_environment_template_str/dict`.
 - **Templates** (`template.rs`) — `PyJobTemplate`, `PyEnvironmentTemplate`.
-- **Job creation** (`create_job_fns.rs`) — `py_create_job`, `py_preprocess_job_parameters`, `py_create_environment`, `py_deserialize_step`, `py_evaluate_let_bindings`.
+- **Job creation** (`create_job_fns.rs`) — `py_create_job`, `py_preprocess_job_parameters`, `py_create_environment`, `py_deserialize_step`, `py_evaluate_let_bindings`, `py_merge_job_parameter_definitions`. `create_job`, `preprocess_job_parameters` and `merge_job_parameter_definitions` take the attached Environment Templates as one optional `environment_templates` argument, as do `check_environment_templates` and `known_environment_statuses` in `env_params_job.rs`.
+- **ENV_PARAMS** — template-time types (`env_params.rs`: `EnvironmentActivation`, `ExprField`, `EnvironmentParameterDefinition`; the ENV_PARAMS fields of a `<StepDependency>` are on `TemplateStepDependency` in `template_types.rs`) and job-time types and functions (`env_params_job.rs`: `AttachedEnvironmentTemplate`, `SubmissionWarning`, `Document`, `EnvironmentRef`, `EnvironmentParameterValues`, the environment-status types, `DiscardedHostRequirement`, `check_environment_templates`, `known_environment_statuses`).
 - **Job/Step types** (`job.rs`, `step_param_space.rs`, `step_dependency_graph.rs`) — `PyJob`, `PyStep`, `PyStepParameterSpace`, `PyStepParameterSpaceIterator`, `PyStepDependencyGraph`, `PyStepDependencyNode`, `PyStepDependencyEdge`, plus action and embedded-file types.
 - **Profile types** (`profile.rs`) — `PyModelProfile`, `PyModelExtension`, `PySpecificationRevision`, `PyCallerLimits`, `PyValidationContext`. The model uses its own profile that is distinct from the expr profile but built on the same idea.
 - **Parameter types** (`types.rs`) — `PyJobParameterType`, `PyTaskParameterType`, `PyJobParameterValue`, `PyTaskParameterValue`, `PyDocumentType`, `PyTemplateSpecificationVersion`.
@@ -92,7 +93,7 @@ Spec entry point: `specs/python-model-interface.md`. Python wrappers: pure-Pytho
 
 ### `sessions` — `rust-bindings/src/sessions/`
 
-Sessions binding source lives **here**, but the Python wrapper module lives in [openjd-sessions-for-python](https://github.com/OpenJobDescription/openjd-sessions-for-python) (the `bindings-rs` branch). Both repos must change together when the binding API changes. Wraps `openjd-rs::openjd-sessions`.
+Sessions binding source lives **here**, but the Python wrapper module lives in [openjd-sessions-for-python](https://github.com/OpenJobDescription/openjd-sessions-for-python) (`src/openjd/sessions/_v1/`). Both repos must change together when the binding API changes. Wraps `openjd-rs::openjd-sessions`.
 
 - **Session lifecycle** (`session.rs`) — `PySession`, `PySessionState`, `PyActionState`, `PyActionStatus`, `PyActionResult`, `PyScriptRunnerState`.
 - **Cross-user execution** (`session_user.rs`) — `PyPosixSessionUser`, `PyWindowsSessionUser`, `PyBadCredentialsException`. Platform-specific: PosixSessionUser on Unix, WindowsSessionUser on Windows.
@@ -250,9 +251,9 @@ The wheel version comes from git via `setuptools_scm`, plumbed through the in-tr
 `rust-bindings/Cargo.toml` consumes the three Rust workspace crates from crates.io:
 
 ```toml
-openjd-expr     = "0.1.1"
-openjd-model    = "0.2.0"
-openjd-sessions = "0.2.2"
+openjd-expr = "0.19.1"
+openjd-model = "0.20.0"
+openjd-sessions = "0.14.0"
 ```
 
 For day-to-day work — including CI — this is the source of truth. No sibling-repo checkout is needed; `cargo build --manifest-path rust-bindings/Cargo.toml` resolves the dependencies straight from the registry.

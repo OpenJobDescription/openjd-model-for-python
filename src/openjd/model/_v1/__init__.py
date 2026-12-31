@@ -20,9 +20,12 @@ crate:
 This top-level module re-exports the package's *entry points* — the
 decode/create functions and the cross-cutting types
 ``SpecificationRevision``, ``TemplateSpecificationVersion``,
-``ModelProfile``, ``CallerLimits``, and ``DocumentType`` — but does
-*not* re-export the structural pyclasses. Those live in their
-respective submodules.
+``ModelProfile``, ``CallerLimits``, and ``DocumentType`` — and the two
+types those functions take and return for attached Environment Templates,
+``AttachedEnvironmentTemplate`` (also in ``.template``) and
+``SubmissionWarning`` (also in ``.job``), which openjd-model exports at its
+crate root next to the same functions. It does *not* re-export the other
+structural pyclasses. Those live in their respective submodules.
 """
 
 # ── Entry-point functions and a few cross-cutting types ──
@@ -43,6 +46,13 @@ from openjd._openjd_rs import (
     decode_environment_template_str,
     # Job creation
     create_job,
+    # Attached Environment Templates: the argument type of the functions
+    # below and the warning type check_environment_templates returns, at
+    # the top level as openjd-model's crate root exports them.
+    AttachedEnvironmentTemplate,
+    SubmissionWarning,
+    check_environment_templates,
+    known_environment_statuses,
     preprocess_job_parameters,
     merge_job_parameter_definitions,
     evaluate_let_bindings,
@@ -98,12 +108,16 @@ __all__ = (
     "template",
     "types",
     # Decode + create entry points
+    "AttachedEnvironmentTemplate",
+    "SubmissionWarning",
+    "check_environment_templates",
     "create_job",
     "decode_environment_template",
     "decode_environment_template_str",
     "decode_job_template",
     "decode_job_template_str",
     "evaluate_let_bindings",
+    "known_environment_statuses",
     "merge_job_parameter_definitions",
     "preprocess_job_parameters",
     # Capability validation

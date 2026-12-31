@@ -583,15 +583,21 @@ r1.operation_count > r2.operation_count
 ```
 
 Since openjd-expr 0.18.1 (openjd-rs#368), each regex pattern cached during an
-evaluation, at most 32 of them, counts 1 MiB plus its length toward
-`memory_limit` and `peak_memory`, and a cache miss costs `len(pattern)`
-operations. A pattern that does not fit the budget is compiled for that call
-and not counted. `re_search('abc', 'b') != null` has a `peak_memory` above
-1 MiB, and an expression that uses a regex can exceed a `memory_limit` it fit
-in before. Because the choice to cache is made when the pattern is compiled,
-a larger `memory_limit` can fail where a smaller one passes: a limit too small
-for the pattern leaves it uncached, and one large enough to hold the pattern caches it and
-leaves less for what follows (a strict xfail in `test_known_gaps.py`).
+evaluation, at most 32 of them, counts toward `memory_limit` and
+`peak_memory`. An entry counts an estimate of its compiled size
+(openjd-rs#644), at least 1 MiB plus the pattern's length, a
+regex compiled when the cache is full counts the same while its function
+runs, and the cache drops entries when a value needs their memory. So every
+regex function needs room for one entry: under a 500 kB limit
+`re_search('abc', 'b') != null` fails with `Expression memory usage (1048777
+bytes) exceeded limit (500000 bytes)`.
+A cache miss costs at least `64 + len(pattern)` operations, more for a
+pattern whose program is larger, and a search its estimated cost
+(openjd-rs `specs/expr/evaluator.md`, "Operation Counting");
+`re_search('a' * 500, r'b')` is 78 operations. A larger `memory_limit`
+does not fail where a smaller one passes
+(`TestRegexCacheMemory.test_a_larger_memory_limit_never_fails_where_a_smaller_one_passes`
+in `test/openjd/expr/test_memory.py`).
 
 ### `EvalResult`
 

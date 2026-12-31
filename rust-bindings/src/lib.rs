@@ -190,8 +190,22 @@ fn openjd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<PyTemplateStepDependency>()?;
     m.add_class::<PyTemplateStepScript>()?;
     m.add_class::<PyStepTemplate>()?;
-    // ENV_PARAMS template-time types (unstable upstream; see env_params.rs)
+    // ENV_PARAMS template-time types (see env_params.rs)
     m.add_class::<PyEnvironmentActivation>()?;
+    // ENV_PARAMS job-side types (see env_params_job.rs)
+    m.add_class::<PyDocument>()?;
+    m.add_class::<PyEnvironmentRef>()?;
+    m.add_class::<PyEnvironmentParameterValues>()?;
+    m.add_class::<PyHostRequirementKind>()?;
+    m.add_class::<PyDiscardedHostRequirement>()?;
+    m.add_class::<PyEnvironmentStatus>()?;
+    m.add_class::<PyEnvironmentScope>()?;
+    m.add_class::<PyStepEnvironmentStatus>()?;
+    m.add_class::<PySupersedingEnvironment>()?;
+    m.add_class::<PyOptionalEntryNotFound>()?;
+    m.add_class::<PyStepEnvironmentStatuses>()?;
+    m.add_class::<PyAttachedEnvironmentTemplate>()?;
+    m.add_class::<PySubmissionWarning>()?;
     m.add_class::<PyExprField>()?;
     m.add_class::<PyEnvironmentParameterDefinition>()?;
     m.add_function(wrap_pyfunction!(
@@ -248,6 +262,9 @@ fn openjd_rs(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_deserialize_step, m)?)?;
     m.add_function(wrap_pyfunction!(py_preprocess_job_parameters, m)?)?;
     m.add_function(wrap_pyfunction!(py_merge_job_parameter_definitions, m)?)?;
+    m.add_function(wrap_pyfunction!(py_check_environment_templates, m)?)?;
+    m.add_function(wrap_pyfunction!(py_known_environment_statuses, m)?)?;
+    m.add_function(wrap_pyfunction!(py_is_environment_parameter_symbol, m)?)?;
     m.add_function(wrap_pyfunction!(py_evaluate_let_bindings, m)?)?;
 
     // Capability validation and standard-capability lookup

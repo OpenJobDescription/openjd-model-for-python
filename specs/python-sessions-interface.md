@@ -45,8 +45,11 @@ The `openjd-sessions` crate provides:
 Key methods on `Session`:
 - `with_config(SessionConfig)` — constructor
 - `enter_environment(env, resolved_symtab, identifier, os_env_vars)` — async
+- `enter_environment_with_output(...)` — the same, also returning the action's stdout;
+  not bound: the binding's `enter_environment` returns once the action is running, and
+  output reaches Python through `logging` and `action_status`, so it covers both
 - `exit_environment(identifier, resolved_symtab, keep_running, os_env_vars)` — async
-- `run_task(script, task_params, resolved_symtab, os_env_vars)` — async
+- `run_task(step_name, script, task_params, resolved_symtab, os_env_vars)` — async
 - `run_subprocess(command, args, timeout, os_env_vars, ...)` — async
 - `cancel_action(time_limit, mark_failed)`
 - `cleanup()`
@@ -123,8 +126,8 @@ class Session:
         self,
         *,
         environment: Environment,
+        resolved_symtab: SerializedSymbolTable,
         identifier: Optional[str] = None,
-        resolved_symtab: Optional[SerializedSymbolTable] = None,
         os_env_vars: Optional[dict[str, str]] = None,
     ) -> str: ...
 
@@ -142,9 +145,9 @@ class Session:
         self,
         *,
         step_script: StepScript,
+        resolved_symtab: SerializedSymbolTable,
         step_name: Optional[str] = None,
         task_parameter_values: Optional[dict] = None,
-        resolved_symtab: Optional[SerializedSymbolTable] = None,
         os_env_vars: Optional[dict[str, str]] = None,
     ) -> None: ...
 
@@ -211,7 +214,8 @@ the state, `action_status` (still the previous action's) and
 `exit_environment` unless it is `READY` or `READY_ENDING`,
 `cancel_action` unless an action is running, an unknown, out-of-order or
 duplicate environment identifier, a second environment with wrap hooks,
-and a blank `command` or zero `timeout`. A call made while another
+a `run_task` symbol table with an `Env.Param.*` or `Env.RawParam.*`
+entry, and a blank `command` or zero `timeout`. A call made while another
 action runs gets the crate's `InvalidState` message, such as `Session
 must be in READY state, current: RUNNING`; before, it was
 `RuntimeError("An action is already running")`, and `SessionError` is a
@@ -262,30 +266,70 @@ leaves it `READY_ENDING` (openjd-rs#524). `clear_ending_only()` takes it
 back to `READY`, keeping the environments entered and the last action's
 status; it raises `SessionError` unless the session is `READY_ENDING`.
 When `run_task`, `enter_environment` or `exit_environment` fails before
-its subprocess starts, for example because a parameter value can't be
+its subprocess starts, for example because a task parameter value can't be
 coerced, the action is `FAILED` with the error's message, as in the
 pure-Python reference (openjd-rs#532). An environment whose enter fails
 this way still counts as entered, and one whose exit fails this way
 counts as exited. When `exit_environment` can't build its symbol table
-from `resolved_symtab`, it runs `onExit` with the table the environment
+from `resolved_symtab`, it runs `onExit` with the symbol table the environment
 was entered with (openjd-rs#536).
 
-`exit_environment` with no `resolved_symtab` resolves `onExit` against
-the table the environment was entered with: the `enter_environment`
-argument, else the environment's own table, else one built from the job
-parameter values (openjd-rs#632 in openjd-sessions 0.12.0). Before, it
-always built one from the job parameter values. A Job Environment from
-`create_job` (`job.job_environments`) has its own table, and `enter_environment` with no
-`resolved_symtab` resolves against it, so `Job.Name` works in its
-`variables`, `onEnter` and `onExit`. An `Environment` from
-`create_environment` has none, so it resolves against the job parameter
-values. So does a Step Environment from `create_job`
-(`step.step_environments`), which has no table of its own: pass
-`step.resolved_symtab` to resolve `Job.Name` in it. A wrap hook reads its
-own `Param.*` from the wrap Environment's own table, not the session's job
-parameter values, so an Environment Template with wrap hooks that wraps a
-Job Environment needs one: build it with
-`create_environment(env_template, job_parameter_values=...)`.
+`enter_environment` and `run_task` take the action's full symbol table as a
+required `resolved_symtab`. The session builds no `Param.*` or `RawParam.*`
+from its job parameter values, except the path-mapped `Param.*` of PATH and
+LIST[PATH] parameters, so a symbol the action reads that the symbol table
+lacks is undefined. Every Environment from `create_job`, a Job Environment
+(`job.job_environments`) or a Step Environment (`step.step_environments`),
+carries its own symbol table as `resolved_symtab`, so `Job.Name` and a Step's
+`let` values work in its `variables`, `onEnter` and `onExit`; a Task runs with
+`step.resolved_symtab`. An `Environment` from `create_environment` without
+`job_parameter_values` has an empty one, so it suits only an Environment that
+reads no job-scope symbol; build one that does with
+`create_environment(env_template, job_parameter_values=...)`, which a wrap hook
+that reads its own `Param.*` needs too. `exit_environment` with no
+`resolved_symtab` resolves `onExit` against the symbol table the environment
+was entered with.
+
+ENV_PARAMS values travel in the symbol table given as `resolved_symtab`:
+`Env.RawParam.<name>` for every value and `Env.Param.<name>` for every value
+that is not a PATH or LIST[PATH], as
+`EnvironmentParameterValues.environment_symbol_table(base=...)` writes it for
+`step.environment_parameters_for(document=..., environment=...)`. The session
+takes those entries out of the symbol table and binds `Env.RawParam.<name>` as
+sent, `Env.Param.<name>` as sent when it is sent, and otherwise
+`Env.Param.<name>` as the PATH string, or each LIST[PATH] string, path-mapped
+with the session's rules. It binds the values it takes at enter for the
+Environment's variables, actions, embedded files and its own wrap hooks, and
+nothing else, and keeps them until the Environment is exited, so `onExit` sees
+them too and ignores those entries of the exit symbol table. No Environment
+parameter value is in a Task's scope, so `run_task` raises `SessionError`
+(openjd-sessions 0.14.0, openjd-rs#692)
+before the action starts, and the session stays `READY`, when its
+`resolved_symtab` has an `Env.Param.*` or `Env.RawParam.*` entry, such as an
+Environment's symbol table passed in place of `step.resolved_symtab`. The
+message names the first such entry, whole when it has at most 100 characters
+and otherwise as its first and last 50 characters with `...` between: `The
+symbol table for a Task contains the Environment parameter symbol
+'Env.RawParam.Seats'; a Task's symbol table must not contain Env.Param.* or
+Env.RawParam.* entries.` The session knows
+no Environment parameter's type, so a caller that builds the symbol table
+itself must send a PATH or LIST[PATH] value under `Env.RawParam` only, since
+under both names it is bound unmapped, and any other value under both, since a
+STRING or LIST[STRING] under `Env.RawParam` only is path-mapped. Neither
+mistake can be detected.
+
+As openjd-sessions does, the session checks the form of those entries but not
+the values against the Environment's parameter definitions. It raises
+`SessionError` before anything is recorded, and the Environment is not
+entered, when they cannot be bound: for example an `Env.RawParam.Seats` sent
+twice (`Environment 'Lic': invalid Environment parameter values:
+'Env.RawParam.Seats' appears more than once.`), an `Env.Param.<name>` of type
+`path` or `list[path]`, which the session must map itself, or an
+`Env.Param.<name>` without its `Env.RawParam.<name>`. It also raises when a
+PATH value or LIST[PATH] element is longer than path mapping's 32,768-byte
+limit. Without the entries, the session binds no `Env.Param.*`, so an action
+that reads one fails with `Undefined variable: 'Env.Param.<name>'`. The
+pure-Python `openjd.sessions.Session` has no ENV_PARAMS.
 
 A CHUNK[INT] task value must be a `RangeExpr` or a string in
 range-expression form. The session binds `Task.Param.<name>` and
@@ -301,9 +345,9 @@ Deadline Cloud worker agent passes, is bound this way too. The pure-Python
 writes a non-canonical chunk, such as `1,3,5` (`1-5:2` here), differently in
 each. A
 PATH task value given as a path `ExprValue` binds
-`Task.RawParam.<name>` as a string; the same value for a job parameter
-still binds `RawParam.<name>` as a path (a strict xfail in
-`test/openjd/sessions/test_known_gaps.py`). A PATH value must be a
+`Task.RawParam.<name>` as a string. The session builds no `RawParam.<name>`
+for a job parameter: it comes from the symbol table, where `create_job`
+writes a PATH parameter's as a string. A PATH value must be a
 string or a path, and a LIST[PATH] value a list of them or a single path
 (which binds `Param.<name>` as a scalar path, a strict xfail in
 `test_known_gaps.py`). Any other value that converts to an `ExprValue`
@@ -475,8 +519,8 @@ Verify action status, progress, stdout capture.
 
 ```toml
 # rust-bindings/Cargo.toml additions
-openjd-sessions = { git = "...", branch = "prototype" }
-tokio = { version = "1", features = ["rt", "process", "io-util", "sync", "time"] }
+openjd-sessions = "0.14.0"
+tokio = { version = "1", features = ["rt-multi-thread"] }
 uuid = { version = "1", features = ["v4"] }
 ```
 
@@ -499,15 +543,65 @@ This preserves the existing log output that the worker agent and CLI parse.
 
 ## Compatibility
 
-The Python `Session` class signature stays the same. Callers (worker agent,
-CLI `openjd run`) don't need changes. Internal implementation moves from
-Python subprocess management to Rust async subprocess management.
+Internal implementation moves from Python subprocess management to Rust async
+subprocess management. The v1 `Session` is two classes: the binding
+`openjd._openjd_rs.Session` this spec describes, and openjd-sessions-for-python's
+wrapper `openjd.sessions._v1.Session`, which callers use. Against the
+pure-Python `openjd.sessions.Session` (v0):
 
-Breaking changes:
-- `ActionState` becomes a Rust enum (not `str, Enum`) — string comparison
-  like `state == "running"` breaks, must use `state == ActionState.RUNNING`
-- Internal types (`ScriptRunnerState`, `ActionMonitoringFilter`) are no
-  longer importable from sessions submodules
+1. Both v1 classes take `profile` (a `ModelProfile`) in the constructor where
+   v0 takes `job_name` and `revision_extensions`, and refuse those two with
+   `TypeError`.
+2. Both v1 `enter_environment`s take no `step_name`.
+3. Both v1 `exit_environment`s default `keep_session_running` to `True`, where
+   v0 defaults it to `False`, so an exit without it leaves the session `READY`
+   rather than `READY_ENDING`.
+4. Both v1 `enter_environment` and `run_task` require `resolved_symtab`, the
+   action's full symbol table, where v0 takes it as optional (`None` by
+   default) and builds the symbol table from the session's
+   `job_parameter_values`. The v1 session builds no `Param.*` or `RawParam.*`
+   from `job_parameter_values` except the path-mapped `Param.*` of PATH and
+   LIST[PATH] parameters, so an Environment Template entered with
+   `resolved_symtab=env.resolved_symtab` from `create_environment(...)` without
+   `job_parameter_values`, whose `onEnter` reads `{{Param.S}}`, fails the
+   action with `Undefined variable: 'Param.S'` where v0 succeeds. Callers pass
+   `environment.resolved_symtab` or `step.resolved_symtab` from `create_job`
+   (see `enter_environment` and `run_task` above). When the session's
+   `job_parameter_values` and the given symbol table both carry a parameter
+   `P`, v0 layers the session's value over the symbol table's, and v1 uses
+   the symbol table's, except for the one symbol v1 builds:
+   1. `Param.P` and `RawParam.P` of a parameter that is not a PATH or
+      LIST[PATH]: a job value `fromjob` and a symbol table value `fromtab`
+      give the action `fromjob` in v0 and `fromtab` in v1.
+   2. `Param.P` of a PATH or LIST[PATH] parameter: both path-map the
+      session's value, so a job value `/src/job` with a rule `/src` → `/dst`
+      gives `/dst/job` in both.
+   3. `RawParam.P` of a PATH or LIST[PATH] parameter: a job value `/src/job`
+      and a symbol table value `/src/tab` give `/src/job` in v0 and
+      `/src/tab` in v1.
+5. v0 binds an `Env.Param.*` or `Env.RawParam.*` entry of a given symbol table
+   as an ordinary symbol: unchecked, not path-mapped, in `run_task` as in
+   `enter_environment`. v1 binds them only in `enter_environment`, checks
+   them, path-maps the PATH ones, and refuses them in `run_task` (see
+   `enter_environment` and `run_task` above). So a `run_task` whose symbol
+   table has `Env.Param.X` succeeds in v0 and raises `SessionError` (the
+   wrapper: `SessionRuntimeError`) in v1, and an `enter_environment` whose
+   symbol table has `Env.Param.X` without `Env.RawParam.X` succeeds in v0
+   and is refused in v1.
+6. `ActionState` becomes a Rust enum (not `str, Enum`) — string comparison
+   like `state == "running"` breaks, must use `state == ActionState.RUNNING`.
+7. v0's internal submodules `openjd.sessions._runner_base` and
+   `openjd.sessions._action_filter` have no v1 counterpart: `ScriptRunnerState`
+   (v0's `str` Enum in `_runner_base`) is the binding's enum, exported from
+   `openjd.sessions._v1`, and `ActionMonitoringFilter` (in `_action_filter`)
+   is not in v1.
+8. Both v1 classes take v1's own types: a v0 `PathMappingRule` or
+   `PosixSessionUser` raises `TypeError`.
+9. The binding alone also takes no `callback` in its constructor and no
+   `log_task_banner` in `run_task`, and has no `get_enabled_extensions`. The
+   wrapper has every public name the v0 `Session` has, these three included,
+   but ignores `log_task_banner` (it logs the Task banner whatever the value)
+   and its `get_enabled_extensions()` returns `[]`.
 
 ## Pickle Support
 

@@ -13,6 +13,7 @@ __all__ = [
     "ActionState",
     "ActionStatus",
     "AmountRequirement",
+    "AttachedEnvironmentTemplate",
     "AttributeRequirement",
     "BoolUserInterface",
     "CallerLimits",
@@ -20,13 +21,19 @@ __all__ = [
     "ChunkIntTaskParameter",
     "ChunkIntTaskParameterDefinition",
     "ChunksDefinition",
+    "DiscardedHostRequirement",
+    "Document",
     "DocumentType",
     "EmbeddedFile",
     "Environment",
     "EnvironmentActions",
     "EnvironmentActivation",
     "EnvironmentParameterDefinition",
+    "EnvironmentParameterValues",
+    "EnvironmentRef",
+    "EnvironmentScope",
     "EnvironmentScript",
+    "EnvironmentStatus",
     "EnvironmentTemplate",
     "EvalResult",
     "ExprExtension",
@@ -42,6 +49,7 @@ __all__ = [
     "FormatString",
     "HiddenOnlyUserInterface",
     "HostContext",
+    "HostRequirementKind",
     "HostRequirements",
     "IntRange",
     "IntTaskParameter",
@@ -70,6 +78,7 @@ __all__ = [
     "ListSimpleUserInterface",
     "ModelExtension",
     "ModelProfile",
+    "OptionalEntryNotFound",
     "ParsedExpression",
     "PathFormat",
     "PathMappingRule",
@@ -92,6 +101,8 @@ __all__ = [
     "StepDependencyEdge",
     "StepDependencyGraph",
     "StepDependencyNode",
+    "StepEnvironmentStatus",
+    "StepEnvironmentStatuses",
     "StepParameterSpace",
     "StepParameterSpaceDefinition",
     "StepParameterSpaceIterator",
@@ -100,6 +111,8 @@ __all__ = [
     "StringTaskParameter",
     "StringTaskParameterDefinition",
     "StringUserInterface",
+    "SubmissionWarning",
+    "SupersedingEnvironment",
     "SymbolTable",
     "TaskChunksDefinition",
     "TaskParameterType",
@@ -121,6 +134,7 @@ __all__ = [
     "ValidationContext",
     "WindowsSessionUser",
     "build_symbol_table",
+    "check_environment_templates",
     "create_environment",
     "create_job",
     "decode_environment_template",
@@ -131,7 +145,9 @@ __all__ = [
     "escape_format_string",
     "evaluate_expression",
     "evaluate_let_bindings",
+    "is_environment_parameter_symbol",
     "job_parameter_type_expr_spec",
+    "known_environment_statuses",
     "merge_job_parameter_definitions",
     "parse_expression",
     "preprocess_job_parameters",
@@ -276,6 +292,47 @@ class AmountRequirement:
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
+class AttachedEnvironmentTemplate:
+    r"""
+    One Environment Template attached to a submission, with an optional
+    ``label`` naming the document in messages in place of
+    ``EnvironmentTemplate[i]`` (typically the file the template was read
+    from). Mirrors ``openjd_model::AttachedEnvironmentTemplate``. Wherever an
+    attachment is taken, a bare ``EnvironmentTemplate`` is the same as
+    ``AttachedEnvironmentTemplate(template=template)``.
+    """
+
+    MAX_LABEL_LEN: builtins.int = 1024
+    r"""
+    The longest label, in bytes, that job creation accepts.
+    """
+    @property
+    def template(self) -> EnvironmentTemplate:
+        r"""
+        The attached Environment Template.
+        """
+
+    @property
+    def label(self) -> typing.Optional[builtins.str]:
+        r"""
+        The attachment's label, which names it in error paths and in its
+        ``Document``, or ``None`` for an attachment named by its position
+        (``EnvironmentTemplate[i]``).
+        """
+
+    def __new__(
+        cls, *, template: EnvironmentTemplate, label: typing.Optional[builtins.str] = None
+    ) -> AttachedEnvironmentTemplate: ...
+    @staticmethod
+    def is_valid_label(label: builtins.str) -> builtins.bool:
+        r"""
+        Whether job creation accepts ``label`` on its own: every label rule
+        except the two that compare it with the other attachments.
+        """
+
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
 class AttributeRequirement:
     @property
     def name(self) -> builtins.str: ...
@@ -363,17 +420,6 @@ class CallerLimits:
         entries Template Schemas §3 item 4 asks an implementation to allow.
         """
 
-    @property
-    def accept_unreleased_env_params(self) -> builtins.bool:
-        r"""
-        Not a limit: accept a template that lists `ENV_PARAMS`, whose
-        support in openjd-model is not complete. With the default
-        `False`, decoding reports `ENV_PARAMS` as an unsupported extension
-        name even when `supported_extensions` lists it. With `True`, it is
-        accepted when `supported_extensions` lists it. Unstable: it goes
-        away once openjd-model supports the extension fully.
-        """
-
     def __new__(
         cls,
         *,
@@ -388,7 +434,6 @@ class CallerLimits:
         max_eval_memory_bytes: typing.Optional[builtins.int] = None,
         max_eval_operations: typing.Optional[builtins.int] = None,
         max_step_environment_entries: typing.Optional[builtins.int] = None,
-        accept_unreleased_env_params: builtins.bool = False,
     ) -> CallerLimits: ...
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]:
@@ -477,6 +522,91 @@ class ChunksDefinition:
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
+class DiscardedHostRequirement:
+    r"""
+    A host requirement that resolved to nothing for a Step and was
+    discarded (``ENV_PARAMS``, Template Schemas §3.3): an amount whose
+    ``min`` and ``max`` both resolved to ``null``, or an attribute whose
+    ``anyOf`` and ``allOf``, each written as one expression, resolved to
+    ``null``. For display.
+    """
+
+    @property
+    def environment(self) -> typing.Optional[EnvironmentRef]:
+        r"""
+        The Environment whose ``hostRequirements`` held it, or ``None`` for
+        the Step's own.
+        """
+
+    @property
+    def kind(self) -> HostRequirementKind:
+        r"""
+        Whether it was an amount or an attribute requirement.
+        """
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        Its resolved capability name.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class Document:
+    r"""
+    The document of a submission that declares something: the Job Template,
+    or the Environment Template attached at ``index``, with the ``label``
+    the caller gave it. Mirrors the two variants of ``openjd_model::job::Document``:
+    ``Document.job_template()`` and ``Document.environment_template(index=..., label=...)``
+    build them, and ``index`` and ``label`` are ``None`` for the Job Template.
+    Two are equal only when kind, ``index`` and ``label`` all are. Not to be
+    confused with ``DocumentType``, which is a template's text format.
+    """
+
+    @property
+    def index(self) -> typing.Optional[builtins.int]:
+        r"""
+        The attachment index, or ``None`` for the Job Template.
+        """
+
+    @property
+    def label(self) -> typing.Optional[builtins.str]:
+        r"""
+        The attachment label, or ``None``.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __lt__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __le__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __gt__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __ge__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    @staticmethod
+    def job_template() -> Document:
+        r"""
+        The Job Template.
+        """
+
+    @staticmethod
+    def environment_template(
+        *, index: builtins.int, label: typing.Optional[builtins.str] = None
+    ) -> Document:
+        r"""
+        The Environment Template attached at ``index``.
+        """
+
+    def __str__(self) -> builtins.str: ...
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple]:
+        r"""
+        Pickle support — round-trips through the static constructors, the
+        keyword-only ``environment_template`` through ``_reconstruct_kwargs``.
+        """
+
+@typing.final
 class EmbeddedFile:
     @property
     def name(self) -> builtins.str: ...
@@ -543,6 +673,21 @@ class Environment:
     def script(self) -> typing.Optional[EnvironmentScript]: ...
     @property
     def variables(self) -> typing.Optional[builtins.dict[builtins.str, builtins.str]]: ...
+    @property
+    def resolved_symtab(self) -> SerializedSymbolTable:
+        r"""
+        The Environment's own resolved symbol table from job creation, as
+        openjd-model's ``Environment::resolved_symtab`` writes it: of the
+        symbols the four cases of ``Step.resolved_symtab`` list, those that
+        the Environment's variables, actions, embedded files and ``let``
+        bindings reference, and no others, so it is empty when it references
+        none. Case 4 (``Step.Name`` and the Step's ``let`` values) applies
+        only to a Step Environment, whose symbols come from its Step's scope.
+        Pass it, or the symbol table
+        ``EnvironmentParameterValues.environment_symbol_table`` writes on it,
+        as ``Session.enter_environment``'s required ``resolved_symtab``.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -614,6 +759,123 @@ class EnvironmentParameterDefinition:
         """
 
     def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class EnvironmentParameterValues:
+    r"""
+    The effective ENV_PARAMS values one Step supplies to one Environment.
+
+    ``values`` holds one entry per parameter, keyed by the bare parameter
+    name and typed with the parameter's own expression type (``path``,
+    ``list[path]``, ``int``, ...). PATH values are not path-mapped; a
+    RANGE_EXPR value is in canonical form. A Session takes them in the
+    symbol table it enters the Environment with: pass
+    ``environment_symbol_table(base=...)`` as
+    ``Session.enter_environment(resolved_symtab=...)``.
+    """
+
+    @property
+    def document(self) -> Document:
+        r"""
+        The document that defines the Environment the values are for.
+        """
+
+    @property
+    def environment(self) -> builtins.str:
+        r"""
+        The name of the Environment the values are for, unique within
+        ``document``.
+        """
+
+    @property
+    def values(self) -> SerializedSymbolTable:
+        r"""
+        The values, one entry per parameter keyed by its bare name and typed
+        with the parameter's expression type. PATH values are not
+        path-mapped.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __new__(
+        cls, *, document: Document, environment: builtins.str, values: SerializedSymbolTable
+    ) -> EnvironmentParameterValues:
+        r"""
+        All three are required, as openjd-model's fields are: an Environment
+        name is unique only within its ``document``.
+        """
+
+    def values_equal(self, other: EnvironmentParameterValues) -> builtins.bool:
+        r"""
+        Template Schemas §3.2.2 equality of the values: the same type and
+        string form for each, so a FLOAT by the text it was written with
+        (``3.10`` is not ``3.1``), a STRING by code points, and a RANGE_EXPR
+        by the integers it denotes. Document and Environment name are not
+        compared.
+        """
+
+    def environment_symbol_table(self, *, base: SerializedSymbolTable) -> SerializedSymbolTable:
+        r"""
+        The symbol table a Session enters the Environment with (Template Schemas
+        §4.5): ``base`` without its ``Env.Param.*`` and ``Env.RawParam.*``
+        entries, plus ``Env.RawParam.<name>`` for every value and
+        ``Env.Param.<name>`` for every value that is not a PATH or
+        LIST[PATH], the whole symbol table sorted by name. A PATH value is a
+        ``string`` and a LIST[PATH] value a ``list[string]``, under
+        ``Env.RawParam`` only; the Session binds their ``Env.Param``,
+        path-mapped with its rules.
+
+        ``base`` is required: the rest of the Environment's symbol table,
+        normally its own ``resolved_symtab``, which holds the symbols that
+        ``Environment.resolved_symtab`` lists (the ones the Environment
+        references, with the ``RawParam.*`` in place of the ``Param.*`` of a
+        PATH parameter). The Session builds none of them itself.
+
+        Raises ``ValueError`` when ``values`` does not read, ``base`` is not a
+        JSON array, or the result has more than the symbol table entry cap.
+        """
+
+    def to_json_str(self) -> builtins.str:
+        r"""
+        The JSON transport form, ``{"document": {...}, "environment": ...,
+        "values": [...]}``.
+        """
+
+    @classmethod
+    def from_json_str(cls, json: builtins.str) -> EnvironmentParameterValues:
+        r"""
+        Inverse of ``to_json_str``. Raises ``ValueError`` on malformed text.
+        """
+
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple]: ...
+
+@typing.final
+class EnvironmentRef:
+    r"""
+    A Job Environment named by its document and name.
+    """
+
+    @property
+    def document(self) -> Document:
+        r"""
+        The document that defines the Environment.
+        """
+
+    @property
+    def environment(self) -> builtins.str:
+        r"""
+        The Environment's name, unique within ``document``.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __new__(cls, *, document: Document, environment: builtins.str) -> EnvironmentRef: ...
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple]:
+        r"""
+        Pickle support — round-trips through ``__init__``.
+        """
 
 @typing.final
 class EnvironmentScript:
@@ -1370,6 +1632,33 @@ class Job:
     def job_environments(self) -> typing.Optional[builtins.list[Environment]]: ...
     @property
     def jobEnvironments(self) -> typing.Optional[builtins.list[Environment]]: ...
+    @property
+    def job_environment_documents(self) -> typing.Optional[builtins.list[Document]]:
+        r"""
+        ENV_PARAMS: the document that declares each ``job_environments``
+        entry, index for index: ``Document.environment_template(index=i, label=label)``
+        for an Environment Template attached to the submission, whose
+        Environments come first, and ``Document.job_template()`` for the Job
+        Template's own. ``None`` when no Environment Template is attached, so
+        don't zip it with ``job_environments`` directly: to visit the Job
+        Environments a Step enters with their documents, iterate
+        ``entered_job_environments(step=step)``.
+        """
+
+    def entered_job_environments(self, *, step: Step) -> builtins.list[EnvironmentRef]:
+        r"""
+        ENV_PARAMS: the Job Environments (the attached Environments, then the
+        ``jobEnvironments`` entries) that ``step``, one of this Job's
+        ``steps``, enters. Without ``Step.environment_statuses`` (no document
+        of the Job lists ``ENV_PARAMS``) that is every one, in
+        ``job_environments`` order. Otherwise it is the statuses' ``ENTERED``
+        rows whose scope is not ``STEP``, in row order, which for a Step from
+        ``create_job`` is ``job_environments`` order. The rows are read as
+        written: a Step from ``deserialize_step`` is not checked against
+        ``job_environments``, for order, repeats or names. The Step's own
+        ``step_environments`` are entered after these and are not listed.
+        """
+
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
@@ -2041,6 +2330,32 @@ class ModelProfile:
         """
 
 @typing.final
+class OptionalEntryNotFound:
+    r"""
+    An enabled ``environment:`` entry with ``required: false`` that resolved
+    to no Environment (Template Schemas §3.2.1 item 2), so it has no effect.
+    """
+
+    @property
+    def step_template_dependency_index(self) -> builtins.int:
+        r"""
+        The entry's 0-based index in the Step template's ``dependencies``
+        (the Job Template path ``steps[i] -> dependencies[j]``).
+        ``Step.dependencies`` keeps only the Step's ``step:`` entries, so this
+        is not an index into that list.
+        """
+
+    @property
+    def environment(self) -> builtins.str:
+        r"""
+        The Environment name the entry gives.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
 class ParsedExpression:
     @property
     def accessed_symbols(self) -> builtins.set[builtins.str]: ...
@@ -2430,19 +2745,56 @@ class Session:
         self,
         *,
         environment: Environment,
+        resolved_symtab: SerializedSymbolTable,
         identifier: typing.Optional[builtins.str] = None,
-        resolved_symtab: typing.Optional[SerializedSymbolTable] = None,
         os_env_vars: typing.Optional[typing.Mapping[builtins.str, builtins.str]] = None,
     ) -> builtins.str:
         r"""
         Enter an environment. Non-blocking: returns the environment
         identifier once the onEnter action is running.
 
-        Raises `SessionError` if the session isn't `READY`, if
-        `identifier` is already entered, or if a second environment with a
-        wrap hook is entered. A failure after that, such as an environment
-        variable that doesn't resolve, fails the action; the environment
-        still counts as entered and must be exited.
+        `resolved_symtab` is required: the Environment's full symbol table,
+        every symbol its variables, `let` bindings and actions read. For an
+        Environment from `create_job`, pass `environment.resolved_symtab`, or,
+        when the Step has values for it, the symbol table
+        `EnvironmentParameterValues.environment_symbol_table(base=environment.resolved_symtab)`
+        writes. The session builds no job-scope symbol from its job parameter
+        values: it adds only the path-mapped `Param.*` of PATH and LIST[PATH]
+        job parameters, so a symbol the Environment reads that the symbol
+        table lacks is undefined and fails the action.
+
+        ENV_PARAMS: the Environment's parameter values travel in
+        `resolved_symtab` as `Env.RawParam.<name>` for every value and
+        `Env.Param.<name>` for every value that is not a PATH or LIST[PATH], as
+        `EnvironmentParameterValues.environment_symbol_table` writes them. The
+        session takes them out of the symbol table and binds
+        `Env.RawParam.<name>` as sent, `Env.Param.<name>` as sent when it is
+        sent, and otherwise `Env.Param.<name>` as the PATH string (or each
+        LIST[PATH] string) path-mapped with the session's rules, for this
+        Environment's variables, actions, embedded files and its own wrap hooks,
+        and nothing else, and keeps them until it is exited. The values are not
+        checked against the Environment's parameter definitions.
+
+        The session knows no Environment parameter's type, so a caller that
+        builds the symbol table itself must send a PATH or LIST[PATH] value
+        under `Env.RawParam` only (under both names it is bound unmapped) and
+        any other value under both (a STRING or LIST[STRING] under
+        `Env.RawParam` only is path-mapped); neither mistake can be detected.
+
+        Raises `SessionError`, before anything is recorded, if the session
+        isn't `READY`, if `identifier` is already entered, if a second
+        environment with a wrap hook is entered, if the symbol table's
+        `Env.RawParam.*` / `Env.Param.*` entries cannot be bound (among them
+        an `Env.Param.<name>` of type `path` or `list[path]`), or if a PATH
+        value or LIST[PATH] element is longer than path mapping's limit. A
+        failure after that, such as an environment variable that doesn't
+        resolve, fails the action; the environment still counts as entered
+        and must be exited.
+
+        This one method covers openjd-sessions' `enter_environment` and
+        `enter_environment_with_output`: it returns once the action is running,
+        and the action's output reaches Python through `logging` and
+        `action_status`.
 
         Waits for the action thread, which logs through Python's `logging`,
         so don't call it while holding a lock that a logging handler takes.
@@ -2465,6 +2817,12 @@ class Session:
         most recently entered environment. A failure after that fails the
         action, and the environment still counts as exited.
 
+        `resolved_symtab` is optional. Without one, or with one the session
+        can't build, `onExit` resolves against the symbol table the
+        environment was entered with. ENV_PARAMS: `onExit` binds the
+        `Env.Param.*` / `Env.RawParam.*` values the environment was entered
+        with, and ignores those entries of `resolved_symtab`.
+
         Waits for the action thread, which logs through Python's `logging`,
         so don't call it while holding a lock that a logging handler takes.
         """
@@ -2473,18 +2831,19 @@ class Session:
         self,
         *,
         step_script: StepScript,
+        resolved_symtab: SerializedSymbolTable,
         step_name: typing.Optional[builtins.str] = None,
         task_parameter_values: typing.Optional[dict] = None,
-        resolved_symtab: typing.Optional[SerializedSymbolTable] = None,
         os_env_vars: typing.Optional[typing.Mapping[builtins.str, builtins.str]] = None,
     ) -> None:
         r"""
         Run a task. Non-blocking: returns once the onRun action is running.
 
         Raises `SessionError` if the session isn't `READY`, for example
-        because an earlier action failed and the session is ending-only. A
-        failure after that, such as a task parameter value that can't be
-        coerced, fails the action.
+        because an earlier action failed and the session is ending-only, or
+        if `resolved_symtab` has an `Env.Param.*` or `Env.RawParam.*` entry
+        (see below). Any other failure, such as a task parameter value that
+        can't be coerced, fails the action.
 
         Waits for the action thread, which logs through Python's `logging`,
         so don't call it while holding a lock that a logging handler takes.
@@ -2492,6 +2851,15 @@ class Session:
         `step_name` is surfaced as `WrappedStep.Name` to a wrapping
         environment's `onWrapTaskRun` hook (RFC 0008). It defaults to an empty
         string when the caller does not supply one.
+
+        `resolved_symtab` is required: the task's full symbol table,
+        `Step.resolved_symtab` for a Step from `create_job`. The session adds
+        the path-mapped `Param.*` of PATH and LIST[PATH] job parameters,
+        `Task.*` and `Session.*`, and builds no other job-scope symbol. An
+        Environment's parameter values are never in a task's scope, so
+        `SessionError` is raised before the action starts, and the session
+        stays `READY`, when the symbol table has an `Env.Param.*` or
+        `Env.RawParam.*` entry. The message names the first such entry.
         """
 
     def run_subprocess(
@@ -2602,7 +2970,26 @@ class Step:
     @property
     def resolvedBindings(self) -> typing.Optional[builtins.list[builtins.str]]: ...
     @property
-    def resolved_symtab(self) -> typing.Optional[SerializedSymbolTable]: ...
+    def resolved_symtab(self) -> SerializedSymbolTable:
+        r"""
+        The Step's resolved symbol table from job creation, as openjd-model's
+        ``Step::resolved_symtab`` writes it: of the symbols below, those that
+        the ``let`` bindings and host-side format strings of the Step, its
+        script and its Step Environments reference, and no others.
+
+        1. ``Param.<name>`` of a Job Parameter that is not a PATH or
+           LIST[PATH], and ``RawParam.<name>`` of any Job Parameter.
+        2. ``RawParam.<name>`` of a PATH or LIST[PATH] Job Parameter whose
+           ``Param.<name>`` is referenced; that ``Param.<name>`` is not in it.
+        3. ``Job.Name``, and with ``ENV_PARAMS`` ``Job.EnvNames``.
+        4. ``Step.Name`` and the Step's ``let`` values.
+
+        Pass it as ``Session.run_task``'s required ``resolved_symtab`` for
+        each of the Step's Tasks. The Session adds the path-mapped
+        ``Param.<name>`` of each PATH and LIST[PATH] Job Parameter, and the
+        ``Session.*`` and ``Task.*`` symbols.
+        """
+
     @property
     def parameterSpace(self) -> typing.Optional[StepParameterSpace]: ...
     @property
@@ -2621,6 +3008,89 @@ class Step:
     def hostRequirements(self) -> typing.Optional[HostRequirements]:
         r"""
         camelCase alias for ``host_requirements``.
+        """
+
+    @property
+    def environment_parameters(self) -> typing.Optional[builtins.list[EnvironmentParameterValues]]:
+        r"""
+        ENV_PARAMS: the Step's effective Environment parameter values
+        (Template Schemas §3.2.2), one entry for each Environment its Sessions
+        enter that declares ``envParameterDefinitions``, in the order the
+        Sessions enter them. ``None`` when there is none. An entry's
+        ``environment_symbol_table(base=...)`` is the symbol table to pass as
+        ``Session.enter_environment(resolved_symtab=...)``. Compare two Steps'
+        values with ``environment_parameters_equal``, not with ``==``.
+        """
+
+    @property
+    def environment_statuses(self) -> typing.Optional[StepEnvironmentStatuses]:
+        r"""
+        ENV_PARAMS: what job creation decided about each Environment the
+        Step considered (Template Schemas §7.4.1). ``None`` when no document
+        of the Job lists ``ENV_PARAMS``: every Environment then behaves as
+        ``ALWAYS``, and the Step's Sessions enter every one.
+        """
+
+    @property
+    def discarded_host_requirements(self) -> builtins.list[DiscardedHostRequirement]:
+        r"""
+        ENV_PARAMS: the host requirements that resolved to nothing for this
+        Step and were discarded (Template Schemas §3.3): the Step's own first,
+        then each entered Job Environment's, in the Job's Environment order,
+        each in written order with amounts first. Empty when there are none.
+        """
+
+    def enters_job_environment(
+        self, *, document: Document, environment: builtins.str
+    ) -> builtins.bool:
+        r"""
+        ENV_PARAMS: whether this Step's Sessions enter the Job Environment
+        ``environment`` declared by ``document``. Both are required, because an
+        Environment name is unique only within its document. ``document`` must
+        equal the one job creation recorded, ``index`` and ``label`` included:
+        take it from ``Job.job_environment_documents``,
+        ``Job.entered_job_environments(step=step)`` or ``StepEnvironmentStatus.document``
+        rather than building one. True for any document and name when
+        ``environment_statuses`` is ``None``, since a Step then enters every
+        Environment of the Job; otherwise whether the Step has an ``ENTERED``
+        row for it whose scope is not ``STEP``. For a Step from
+        ``create_job`` that is False for a document or name the Job doesn't
+        have; the rows of a Step from ``deserialize_step`` are read as
+        written.
+        """
+
+    def environment_parameters_for(
+        self, *, document: Document, environment: builtins.str
+    ) -> typing.Optional[EnvironmentParameterValues]:
+        r"""
+        ENV_PARAMS: this Step's ``environment_parameters`` entry for the
+        Environment ``environment`` declared by ``document``, or ``None`` when
+        the Step has none. ``document`` and ``environment`` are both
+        required, because an Environment name is unique only within its
+        document, and ``document`` must equal the one job creation recorded,
+        ``index`` and ``label`` included, as for ``enters_job_environment``.
+        It reads the Step's own ``environment_parameters``, not its
+        statuses. For a Step from ``create_job`` it gives ``None`` when the
+        Step's Sessions do not enter that Environment, when the Environment
+        declares no parameters, and for a document or name the Job doesn't
+        have.
+        """
+
+    def enters_same_job_environments(self, other: Step) -> builtins.bool:
+        r"""
+        ENV_PARAMS: whether this Step's Sessions enter the same Job
+        Environments as ``other``'s. One Session may run Tasks of both Steps
+        without exiting and entering Job Environments between them only when
+        this and ``environment_parameters_equal`` hold.
+        """
+
+    def environment_parameters_equal(self, other: Step) -> builtins.bool:
+        r"""
+        ENV_PARAMS: whether this Step's effective Environment parameter
+        values equal ``other``'s (Template Schemas §3.2.2): the same
+        Environments, and for each parameter the same type and string form,
+        so a FLOAT ``3.10`` is not ``3.1``, and a RANGE_EXPR compares by the
+        integers it denotes.
         """
 
     def __repr__(self) -> builtins.str: ...
@@ -2693,6 +3163,90 @@ class StepDependencyNode:
     def in_edges(self) -> builtins.list[StepDependencyEdge]: ...
     @property
     def out_edges(self) -> builtins.list[StepDependencyEdge]: ...
+
+@typing.final
+class StepEnvironmentStatus:
+    r"""
+    One Environment a Step's Sessions considered, and whether they enter it.
+    """
+
+    @property
+    def document(self) -> Document:
+        r"""
+        The document that declares it: an Environment Template for an
+        attached one, else the Job Template.
+        """
+
+    @property
+    def environment(self) -> builtins.str:
+        r"""
+        The Environment's ``name``.
+        """
+
+    @property
+    def scope(self) -> EnvironmentScope:
+        r"""
+        Its part of the Job's Environment order. ``ATTACHED`` exactly when
+        ``document`` is an Environment Template.
+        """
+
+    @property
+    def status(self) -> EnvironmentStatus:
+        r"""
+        Whether the Step's Sessions enter it, or why not.
+        """
+
+    @property
+    def exclusive_group(self) -> typing.Optional[builtins.str]:
+        r"""
+        The Environment's ``exclusiveGroup``, whatever its ``status``;
+        ``None`` for one without, which includes every Step Environment.
+        """
+
+    @property
+    def superseded_by(self) -> typing.Optional[SupersedingEnvironment]:
+        r"""
+        For a ``SUPERSEDED`` one, the member of its ``exclusiveGroup`` the
+        Step's Sessions enter: the earliest in the Job's Environment order
+        that remains in the Step's set. ``None`` for every other ``status``.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class StepEnvironmentStatuses:
+    r"""
+    Every Environment one Step considered, with whether its Sessions enter
+    it, and its optional entries that named nothing.
+
+    A Step considers every ``ALWAYS`` and ``BY_DEFAULT`` Environment, every
+    ``ON_REQUEST`` one an enabled ``environment:`` entry of the Step
+    requests, and each of its Step Environments. An ``ON_REQUEST``
+    Environment the Step does not request is not listed.
+    """
+
+    @property
+    def environments(self) -> builtins.list[StepEnvironmentStatus]:
+        r"""
+        The considered Environments in the Job's Environment order: attached
+        ones in attachment order, then the Job Template's
+        ``jobEnvironments``, then the Step's ``stepEnvironments``. The
+        ``ENTERED`` ones whose ``scope`` is not ``STEP``, in this order, are
+        the Environments of the Job the Step's Sessions enter.
+        """
+
+    @property
+    def optional_entries_not_found(self) -> builtins.list[OptionalEntryNotFound]:
+        r"""
+        The Step's enabled ``required: false`` entries that named no
+        Environment, in the Step template's ``dependencies`` order.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
 
 @typing.final
 class StepParameterSpace:
@@ -2936,6 +3490,70 @@ class StringUserInterface:
     def __repr__(self) -> builtins.str: ...
 
 @typing.final
+class SubmissionWarning:
+    r"""
+    A condition of a submission that does not reject it but that its author
+    should hear about, which ``check_environment_templates`` reports.
+    Mirrors ``openjd_model::SubmissionWarning``; ``str()`` is
+    ``"<path>: <message>"``, as an error is written.
+    """
+
+    @property
+    def path(self) -> builtins.str:
+        r"""
+        Where the condition is, written as an error path is
+        (``steps[1] -> dependencies[0] -> environment``). When an Environment
+        Template is attached, the path names its document first
+        (``JobTemplate -> steps[1] -> ...``, or an attachment's label or
+        ``EnvironmentTemplate[i]``), as job creation's error paths do.
+        """
+
+    @property
+    def message(self) -> builtins.str:
+        r"""
+        What the condition is.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __str__(self) -> builtins.str: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
+class SupersedingEnvironment:
+    r"""
+    The Environment that superseded another for a Step
+    (``StepEnvironmentStatus.superseded_by``): an attached Environment or a
+    ``jobEnvironments`` entry, since a Step Environment has no
+    ``exclusiveGroup``. ``document``, ``environment`` and ``scope`` are those
+    of the winner's own status, so it can be matched on the same three
+    fields, also when an attached Environment and a ``jobEnvironments`` entry
+    share a name.
+    """
+
+    @property
+    def document(self) -> Document:
+        r"""
+        The document that declares it, as in
+        ``StepEnvironmentStatus.document``.
+        """
+
+    @property
+    def environment(self) -> builtins.str:
+        r"""
+        The Environment's ``name``.
+        """
+
+    @property
+    def scope(self) -> EnvironmentScope:
+        r"""
+        Its part of the Job's Environment order: ``ATTACHED`` or ``JOB``.
+        """
+
+    def __eq__(self, other: builtins.object, /) -> builtins.bool: ...
+    def __hash__(self) -> builtins.int: ...
+    def __repr__(self) -> builtins.str: ...
+
+@typing.final
 class SymbolTable:
     @property
     def keys(self) -> builtins.set[builtins.str]: ...
@@ -3116,20 +3734,36 @@ class TemplateAttributeRequirement:
         """
 
     @property
-    def any_of(self) -> typing.Optional[builtins.list[FormatString]]: ...
+    def any_of(self) -> typing.Optional[builtins.list[FormatString] | FormatString]:
+        r"""
+        The `anyOf` values: a list of `FormatString`s, or one `FormatString`
+        when the template writes the `ENV_PARAMS` `<ListExpressionString>`
+        form in place of the list (Template Schemas §3.3.2).
+        """
+
     @property
-    def anyOf(self) -> typing.Optional[builtins.list[FormatString]]: ...
+    def anyOf(self) -> typing.Optional[builtins.list[FormatString] | FormatString]: ...
     @property
-    def all_of(self) -> typing.Optional[builtins.list[FormatString]]: ...
+    def all_of(self) -> typing.Optional[builtins.list[FormatString] | FormatString]:
+        r"""
+        The `allOf` values, in the same forms as `any_of`.
+        """
+
     @property
-    def allOf(self) -> typing.Optional[builtins.list[FormatString]]: ...
+    def allOf(self) -> typing.Optional[builtins.list[FormatString] | FormatString]: ...
     def __new__(
         cls,
         *,
         name: FormatString,
-        any_of: typing.Optional[typing.Sequence[FormatString]] = None,
-        all_of: typing.Optional[typing.Sequence[FormatString]] = None,
-    ) -> TemplateAttributeRequirement: ...
+        any_of: typing.Optional[typing.Sequence[FormatString] | FormatString] = None,
+        all_of: typing.Optional[typing.Sequence[FormatString] | FormatString] = None,
+    ) -> TemplateAttributeRequirement:
+        r"""
+        `any_of` and `all_of` each take a list of `FormatString`s, or, for
+        the `ENV_PARAMS` `<ListExpressionString>` form (Template Schemas
+        §3.3.2), one `FormatString` written in place of the list.
+        """
+
     def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple]: ...
 
@@ -3741,6 +4375,94 @@ class EnvironmentActivation(enum.Enum):
     def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]: ...
 
 @typing.final
+class EnvironmentScope(enum.Enum):
+    r"""
+    Where an Environment of a Job comes from: the three parts of the Job's
+    Environment order (Template Schemas §1.1 item 7).
+    """
+
+    ATTACHED = ...
+    r"""
+    An attached Environment Template's ``environment``.
+    """
+    JOB = ...
+    r"""
+    A ``jobEnvironments`` entry of the Job Template.
+    """
+    STEP = ...
+    r"""
+    A ``stepEnvironments`` entry of the Step.
+    """
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        Variant name as a string (``"ATTACHED"``, ``"JOB"`` or ``"STEP"``).
+        """
+
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]:
+        r"""
+        Pickle support — round-trips through the variant name.
+        """
+
+@typing.final
+class EnvironmentStatus(enum.Enum):
+    r"""
+    Whether one Step's Sessions enter an Environment they considered, and if
+    not, which decision of Template Schemas §7.4.1 left it out.
+    """
+
+    ENTERED = ...
+    r"""
+    The Step's Sessions enter it. For a status whose ``scope`` is not
+    ``STEP``, the only one whose Environment is entered.
+    """
+    DECLINED = ...
+    r"""
+    A ``BY_DEFAULT`` Environment that a disabled ``environment:`` entry
+    of the Step declines (§3.2 item 3.2). Its ``enableIf`` is not
+    evaluated for the Step.
+    """
+    DISABLED = ...
+    r"""
+    Its own ``enableIf`` (§4 item 6) is false for the Step.
+    """
+    SUPERSEDED = ...
+    r"""
+    An earlier Environment of its ``exclusiveGroup`` remains in the
+    Step's set (§4 item 7); ``superseded_by`` names it.
+    """
+    NOT_KNOWN = ...
+    r"""
+    Only from ``known_environment_statuses``, before the Job is
+    created: which status it has, or for an ``ON_REQUEST`` one whether
+    the Step considers it at all, depends on an ``enableIf`` that is not
+    known before then, or the Step has an error in its ``let`` bindings
+    or its ``environment:`` entries (for example one over the caller
+    limits), so it has no fixed set.
+    """
+    UNRECOGNIZED = ...
+    r"""
+    A status this version does not know, read from JSON a later version
+    wrote. The Environment is not entered.
+    """
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        Variant name as a string (``"ENTERED"``, ``"DECLINED"``,
+        ``"DISABLED"``, ``"SUPERSEDED"``, ``"NOT_KNOWN"`` or
+        ``"UNRECOGNIZED"``).
+        """
+
+    def __repr__(self) -> builtins.str: ...
+    def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]:
+        r"""
+        Pickle support — round-trips through the variant name.
+        """
+
+@typing.final
 class ExprRevision(enum.Enum):
     r"""
     Expression-language specification revision.
@@ -3770,6 +4492,28 @@ class ExprRevision(enum.Enum):
         Spec-form revision string, e.g. `"2026-02"`.
         """
 
+    def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]:
+        r"""
+        Pickle support — round-trips through the variant name.
+        """
+
+@typing.final
+class HostRequirementKind(enum.Enum):
+    r"""
+    The kind of a discarded ``hostRequirements`` entry (Template Schemas
+    §3.3): an ``amounts`` entry or an ``attributes`` entry.
+    """
+
+    AMOUNT = ...
+    ATTRIBUTE = ...
+
+    @property
+    def name(self) -> builtins.str:
+        r"""
+        Variant name as a string (``"AMOUNT"`` or ``"ATTRIBUTE"``).
+        """
+
+    def __repr__(self) -> builtins.str: ...
     def __reduce__(self) -> tuple[typing.Any, tuple[type, builtins.str]]:
         r"""
         Pickle support — round-trips through the variant name.
@@ -3823,10 +4567,17 @@ class ModelExtension(enum.Enum):
     WRAP_ACTIONS = ...
     ENV_PARAMS = ...
     r"""
-    RFC 0010, unstable: decoding accepts a template that lists it only
-    with `CallerLimits(accept_unreleased_env_params=True)`.
+    RFC 0010, Environment parameters.
     """
 
+    ALL: builtins.tuple[ModelExtension, ...]
+    r"""
+    Every extension these bindings support, in openjd-model's order
+    (`ModelExtension::ALL`). Pass their names as `supported_extensions`
+    to accept every extension. It includes `ENV_PARAMS`, which the
+    pure-Python `openjd.model` does not support. A tuple, so its contents
+    cannot be changed.
+    """
     @property
     def name(self) -> builtins.str:
         r"""
@@ -4143,6 +4894,45 @@ def build_symbol_table(
     PATH-typed values are interpreted (defaults to the host OS).
     """
 
+def check_environment_templates(
+    *,
+    job_template: JobTemplate,
+    environment_templates: typing.Optional[
+        typing.Sequence[EnvironmentTemplate | AttachedEnvironmentTemplate]
+    ] = None,
+    validation_context: typing.Optional[ValidationContext] = None,
+) -> builtins.list[SubmissionWarning]:
+    r"""
+    Check a Job Template against the Environment Templates a scheduler
+    would attach to its submission, in attachment order, before any Job
+    Parameter value is known (Template Schemas §3.2, last paragraph).
+
+    Items of ``environment_templates`` are an ``EnvironmentTemplate`` or an
+    ``AttachedEnvironmentTemplate``. Of ``validation_context`` (it defaults
+    to the Job Template's own), only the caller limits are read: the Job
+    Template is checked under its own profile and each attachment under its
+    own, as in openjd-model. So a context ``create_job`` refuses, for
+    example one without an extension the Job Template declares, is not an
+    error here.
+
+    The check is best effort, as openjd-model's is. It makes
+    ``create_job``'s checks that need no Job Parameter value, with
+    ``create_job``'s messages and paths, and may make fewer: it may report
+    fewer errors or miss a check ``create_job`` makes, among them caller
+    limits that ``create_job`` applies to the whole Job, such as the task
+    count and the script, Environment and resolved data sizes.
+
+    Returns the ``SubmissionWarning``s: an attached
+    Environment that no ``environment:`` entry can reach because a
+    ``jobEnvironments`` or ``stepEnvironments`` entry has its name, and an
+    enabled ``required: false`` entry that names no Environment. Raises
+    ``ModelValidationError`` only for a submission ``create_job`` rejects
+    for every Job Parameter value (given the Job Template's own context),
+    and ``DecodeValidationError`` for a label that cannot name its
+    document. A submission that passes can still be rejected by
+    ``create_job``.
+    """
+
 def create_environment(
     env_template: EnvironmentTemplate, *, job_parameter_values: typing.Optional[dict] = None
 ) -> Environment:
@@ -4156,32 +4946,61 @@ def create_environment(
     `EnvironmentDetails` boto payload into an `Environment` they can pass to
     `Session.enter_environment`.
 
-    Without `job_parameter_values` the `Environment` has no table of its own,
-    so a `Session` resolves it against the session's job parameter values.
-    With them (the `dict` that `preprocess_job_parameters` returns, or any
-    `Session(job_parameter_values=...)` form), it gets the filtered table that
+    Without `job_parameter_values` the `Environment`'s `resolved_symtab` is
+    empty, so it suits only an Environment that reads no job-scope symbol:
+    a `Session` builds no `Param.*` or `RawParam.*` from its own job parameter
+    values, and `Session.enter_environment` takes the Environment's full
+    symbol table. With them (the `dict` that `preprocess_job_parameters`
+    returns, or any `Session(job_parameter_values=...)` form), it gets the
+    filtered symbol table that
     openjd-model's `convert_environment_with_symtab` builds, as `create_job`
     gives a Job Environment and `openjd run` gives an Environment Template.
-    That table is what an RFC 0008 wrap hook reads its own `Param.*` from: a
-    wrap hook in an Environment Template that wraps a Job Environment from
-    `create_job` needs it (openjd-sessions 0.12.0, openjd-rs#632).
+    That symbol table is also what an RFC 0008 wrap hook reads its own
+    `Param.*` from.
 
     Values other than PATH and LIST[PATH] are converted to their declared
-    type, as a `Session` converts job parameter values; one that does not
+    type, as a `Session` converts task parameter values; one that does not
     convert raises `ValueError`. Every parameter the template declares needs
     a value (the `preprocess_job_parameters` `dict` fills in defaults), or
     `ValueError` names the missing ones. Give the `Session` the same values:
     the Environment reads `Param.*` of a PATH parameter from the Session and
-    `RawParam.*` from this table.
+    `RawParam.*` from this symbol table.
     """
 
 def create_job(
     *,
     job_template: JobTemplate,
     job_parameter_values: dict,
-    environment_templates: typing.Optional[typing.Sequence[EnvironmentTemplate]] = None,
+    environment_templates: typing.Optional[
+        typing.Sequence[EnvironmentTemplate | AttachedEnvironmentTemplate]
+    ] = None,
     validation_context: typing.Optional[ValidationContext] = None,
-) -> Job: ...
+) -> Job:
+    r"""
+    Create a Job from a Job Template, its Job Parameter values, and the
+    Environment Templates attached to the submission.
+
+    The values go through ``preprocess_job_parameters`` first, against the
+    Job Template's and the attached Environment Templates' merged
+    definitions. With ``ENV_PARAMS`` (RFC 0010) each Step of the Job
+    carries what job creation decided about its Environments
+    (``Step.environment_statuses``) and the values it enters them with
+    (``Step.environment_parameters``), and ``Job.job_environments`` starts
+    with the attached Environments (``Job.job_environment_documents``).
+
+    ``environment_templates`` are the Environment Templates the scheduler
+    attaches to the submission, in the order its Sessions enter them, before
+    the Job Template's ``jobEnvironments``. Each item is an
+    ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+    ``label`` names the document in messages in place of
+    ``EnvironmentTemplate[i]``; a label that cannot name its document
+    unambiguously raises ``DecodeValidationError``.
+
+    ``validation_context`` defaults to the Job Template's own and must
+    enable every extension the Job Template declares. Each attachment is
+    checked under its own profile with the context's caller limits.
+    """
+
 def decode_environment_template(
     template: dict,
     *,
@@ -4338,8 +5157,17 @@ def deserialize_step(step_dict: dict) -> Step:
 
     Consumers like the Deadline Cloud worker agent use this to reconstruct
     a `Step` object from the wire payload so they can pass its
-    parameter_space to the step-parameter-space iterator and its script
-    to `Session.run_task`.
+    parameter_space to the step-parameter-space iterator, and its script
+    and `resolved_symtab` to `Session.run_task`.
+
+    The Step, and each of its `stepEnvironments`, must carry
+    `resolvedSymTab` as a JSON array of symbol table entries, as job
+    creation writes it: a payload where it is missing, `null` or not an
+    array raises `ValueError`, naming the field; a caller whose payload
+    carries the symbol table apart from the Step adds it to the dict first.
+    The ENV_PARAMS fields (`environmentStatuses`,
+    `environmentParameters`, `discardedHostRequirements`) are optional and
+    read as written; they are not checked against a Job.
     """
 
 def escape_format_string(value: builtins.str) -> builtins.str: ...
@@ -4373,6 +5201,13 @@ def evaluate_let_bindings(
     ignored. Omitting it uses the spec-recommended defaults.
     """
 
+def is_environment_parameter_symbol(name: builtins.str) -> builtins.bool:
+    r"""
+    Whether ``name`` starts ``Env.Param.`` or ``Env.RawParam.``: the names
+    ``EnvironmentParameterValues.environment_symbol_table`` writes and a
+    Session takes an Environment's parameter values from.
+    """
+
 def job_parameter_type_expr_spec(type_name: builtins.str) -> typing.Optional[builtins.str]:
     r"""
     Map an OpenJD job-parameter type spec name (e.g. ``"INT"``, ``"LIST[INT]"``,
@@ -4384,21 +5219,76 @@ def job_parameter_type_expr_spec(type_name: builtins.str) -> typing.Optional[bui
     hand-maintain a parallel table.
     """
 
+def known_environment_statuses(
+    *,
+    job_template: JobTemplate,
+    environment_templates: typing.Optional[
+        typing.Sequence[EnvironmentTemplate | AttachedEnvironmentTemplate]
+    ] = None,
+    validation_context: typing.Optional[ValidationContext] = None,
+) -> builtins.list[StepEnvironmentStatuses]:
+    r"""
+    What ``check_environment_templates`` knows of each Step's Environments
+    before any Job Parameter value is: for each Step of the Job Template,
+    index for index, every Environment it may consider, with its status
+    where that is certain and ``EnvironmentStatus.NOT_KNOWN`` where it is
+    decided only when the Job is created, or where the Step has an error
+    that leaves it no fixed set: a Step ``let`` binding, or an
+    ``environment:`` entry's ``enableIf``, over the caller limits. An
+    Environment's own ``enableIf`` over the caller limits is not one of
+    these: its row reads ``ENTERED``, as openjd-model 0.20.0 gives it, and
+    ``check_environment_templates`` raises for it. It takes the same arguments,
+    ``validation_context`` read as there (its caller limits only). It raises
+    nothing for the submission's content, not even for a label (an item of
+    the wrong type still raises ``TypeError``): call
+    ``check_environment_templates`` for the errors.
+    """
+
 def merge_job_parameter_definitions(
     *,
     job_template: JobTemplate,
-    environment_templates: typing.Optional[typing.Sequence[EnvironmentTemplate]] = None,
-) -> builtins.list[dict]: ...
+    environment_templates: typing.Optional[
+        typing.Sequence[EnvironmentTemplate | AttachedEnvironmentTemplate]
+    ] = None,
+) -> builtins.list[dict]:
+    r"""
+    Merge the Job Parameter definitions of the Job Template and the
+    attached Environment Templates.
+
+    ``environment_templates`` are the Environment Templates the scheduler
+    attaches to the submission, in the order its Sessions enter them, before
+    the Job Template's ``jobEnvironments``. Each item is an
+    ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+    ``label`` names the document in messages in place of
+    ``EnvironmentTemplate[i]``; a label that cannot name its document
+    unambiguously raises ``DecodeValidationError``.
+    """
+
 def parse_expression(expr: builtins.str) -> ParsedExpression: ...
 def preprocess_job_parameters(
     *,
     job_template: JobTemplate,
     job_parameter_values: dict,
-    environment_templates: typing.Optional[typing.Sequence[EnvironmentTemplate]] = None,
+    environment_templates: typing.Optional[
+        typing.Sequence[EnvironmentTemplate | AttachedEnvironmentTemplate]
+    ] = None,
     job_template_dir: builtins.str | os.PathLike | pathlib.Path,
     current_working_dir: builtins.str | os.PathLike | pathlib.Path,
     allow_job_template_dir_walk_up: builtins.bool = False,
-) -> dict: ...
+) -> dict:
+    r"""
+    Resolve Job Parameter values against the merged definitions of the Job
+    Template and the attached Environment Templates.
+
+    ``environment_templates`` are the Environment Templates the scheduler
+    attaches to the submission, in the order its Sessions enter them, before
+    the Job Template's ``jobEnvironments``. Each item is an
+    ``EnvironmentTemplate`` or an ``AttachedEnvironmentTemplate``, whose
+    ``label`` names the document in messages in place of
+    ``EnvironmentTemplate[i]``; a label that cannot name its document
+    unambiguously raises ``DecodeValidationError``.
+    """
+
 def standard_amount_capability_names(
     *, profile: typing.Optional[ModelProfile] = None
 ) -> builtins.list[builtins.str]:

@@ -185,8 +185,7 @@ pub(crate) enum PyModelExtension {
     FEATURE_BUNDLE_1 = 2,
     EXPR = 3,
     WRAP_ACTIONS = 4,
-    /// RFC 0010, unstable: decoding accepts a template that lists it only
-    /// with `CallerLimits(accept_unreleased_env_params=True)`.
+    /// RFC 0010, Environment parameters.
     ENV_PARAMS = 5,
 }
 
@@ -205,6 +204,22 @@ impl PyModelExtension {
 
     fn __str__(&self) -> &'static str {
         self.as_str()
+    }
+
+    /// Every extension these bindings support, in openjd-model's order
+    /// (`ModelExtension::ALL`). Pass their names as `supported_extensions`
+    /// to accept every extension. It includes `ENV_PARAMS`, which the
+    /// pure-Python `openjd.model` does not support. A tuple, so its contents
+    /// cannot be changed.
+    #[classattr]
+    #[allow(non_snake_case)] // Python class-constant naming, as `ExprExtension.ALL`
+    fn ALL(py: Python<'_>) -> PyResult<Py<pyo3::types::PyTuple>> {
+        let members: Vec<PyModelExtension> = ModelExtension::ALL
+            .iter()
+            .copied()
+            .map(Into::into)
+            .collect();
+        Ok(pyo3::types::PyTuple::new(py, members)?.unbind())
     }
 
     /// Parse an UPPER_SNAKE_CASE extension name into a
@@ -506,7 +521,6 @@ impl PyCallerLimits {
         max_eval_memory_bytes=None,
         max_eval_operations=None,
         max_step_environment_entries=None,
-        accept_unreleased_env_params=false,
     ))]
     #[allow(clippy::too_many_arguments)]
     fn new(
@@ -521,7 +535,6 @@ impl PyCallerLimits {
         max_eval_memory_bytes: Option<usize>,
         max_eval_operations: Option<usize>,
         max_step_environment_entries: Option<usize>,
-        accept_unreleased_env_params: bool,
     ) -> Self {
         Self {
             inner: CallerLimits {
@@ -536,7 +549,6 @@ impl PyCallerLimits {
                 max_eval_memory_bytes,
                 max_eval_operations,
                 max_step_environment_entries,
-                accept_unreleased_env_params,
             },
         }
     }
@@ -597,17 +609,6 @@ impl PyCallerLimits {
         self.inner.max_step_environment_entries
     }
 
-    /// Not a limit: accept a template that lists `ENV_PARAMS`, whose
-    /// support in openjd-model is not complete. With the default
-    /// `False`, decoding reports `ENV_PARAMS` as an unsupported extension
-    /// name even when `supported_extensions` lists it. With `True`, it is
-    /// accepted when `supported_extensions` lists it. Unstable: it goes
-    /// away once openjd-model supports the extension fully.
-    #[getter]
-    fn accept_unreleased_env_params(&self) -> bool {
-        self.inner.accept_unreleased_env_params
-    }
-
     fn __repr__(&self) -> String {
         use crate::py_repr::py_opt_num;
         let l = &self.inner;
@@ -616,7 +617,7 @@ impl PyCallerLimits {
              max_step_script_size={}, max_environment_size={}, max_template_size={}, \
              max_resolved_arg_len={}, max_resolved_data_len={}, \
              max_eval_memory_bytes={}, max_eval_operations={}, \
-             max_step_environment_entries={}, accept_unreleased_env_params={})",
+             max_step_environment_entries={})",
             py_opt_num(l.max_step_count),
             py_opt_num(l.max_env_count),
             py_opt_num(l.max_task_count),
@@ -628,11 +629,6 @@ impl PyCallerLimits {
             py_opt_num(l.max_eval_memory_bytes),
             py_opt_num(l.max_eval_operations),
             py_opt_num(l.max_step_environment_entries),
-            if l.accept_unreleased_env_params {
-                "True"
-            } else {
-                "False"
-            },
         )
     }
 
@@ -662,10 +658,6 @@ impl PyCallerLimits {
             "max_step_environment_entries",
             self.inner.max_step_environment_entries,
         )?;
-        kwargs.set_item(
-            "accept_unreleased_env_params",
-            self.inner.accept_unreleased_env_params,
-        )?;
         let args = PyTuple::new(py, [cls.into_any(), kwargs.into_any()])?;
         Ok((helper, args.into()))
     }
@@ -686,7 +678,6 @@ impl PyCallerLimits {
             && self.inner.max_eval_memory_bytes == other.inner.max_eval_memory_bytes
             && self.inner.max_eval_operations == other.inner.max_eval_operations
             && self.inner.max_step_environment_entries == other.inner.max_step_environment_entries
-            && self.inner.accept_unreleased_env_params == other.inner.accept_unreleased_env_params
     }
 }
 

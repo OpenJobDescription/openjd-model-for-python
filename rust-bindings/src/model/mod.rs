@@ -5,6 +5,7 @@ pub(crate) mod capabilities;
 mod create_job_fns;
 pub(crate) mod decode;
 pub(crate) mod env_params;
+pub(crate) mod env_params_job;
 pub(crate) mod errors;
 pub(crate) mod job;
 pub(crate) mod job_param_defs;
@@ -35,6 +36,13 @@ pub(crate) use decode::{
 pub(crate) use env_params::{
     _reconstruct_environment_parameter_definition, PyEnvironmentActivation,
     PyEnvironmentParameterDefinition, PyExprField,
+};
+pub(crate) use env_params_job::{
+    py_check_environment_templates, py_is_environment_parameter_symbol,
+    py_known_environment_statuses, PyAttachedEnvironmentTemplate, PyDiscardedHostRequirement,
+    PyDocument, PyEnvironmentParameterValues, PyEnvironmentRef, PyEnvironmentScope,
+    PyEnvironmentStatus, PyHostRequirementKind, PyOptionalEntryNotFound, PyStepEnvironmentStatus,
+    PyStepEnvironmentStatuses, PySubmissionWarning, PySupersedingEnvironment,
 };
 pub(crate) use errors::{PyDecodeValidationError, PyModelValidationError, PyUnsupportedSchema};
 pub(crate) use job::{

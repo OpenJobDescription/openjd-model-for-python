@@ -43,6 +43,7 @@ from openjd._openjd_rs import (
     decode_environment_template,
     deserialize_step,
 )
+from openjd.expr import SerializedSymbolTable
 
 
 def _python(code: str) -> dict[str, Any]:
@@ -50,7 +51,9 @@ def _python(code: str) -> dict[str, Any]:
 
 
 def _step_script(action: dict[str, Any]) -> Any:
-    return deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
+    return deserialize_step(
+        {"name": "S", "resolvedSymTab": [], "script": {"actions": {"onRun": action}}}
+    ).script
 
 
 def _environment(**actions: dict[str, Any]) -> Any:
@@ -83,6 +86,7 @@ def test_a_task_that_fails_before_it_starts_fails_the_action(tmp_path: Path) -> 
         session.run_task(
             step_script=_step_script({"command": "echo", "args": ["{{Task.Param.F}}"]}),
             task_parameter_values={"F": {"type": "INT", "value": "abc"}},
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
         )
         _settle(session)
         status = session.action_status
@@ -107,7 +111,8 @@ def test_an_environment_that_fails_before_it_starts_fails_the_action(tmp_path: P
     )
     try:
         identifier = session.enter_environment(
-            environment=_environment(onEnter=_python(""), onExit=_python(""))
+            environment=_environment(onEnter=_python(""), onExit=_python("")),
+            resolved_symtab=_environment(onEnter=_python(""), onExit=_python("")).resolved_symtab,
         )
         _settle(session)
         status = session.action_status
@@ -132,9 +137,15 @@ def test_an_environment_that_fails_before_it_starts_fails_the_action(tmp_path: P
 def test_a_failed_task_keeps_the_session_ending_only(tmp_path: Path) -> None:
     session = _session(tmp_path)
     try:
-        identifier = session.enter_environment(environment=_environment(onEnter=_python("")))
+        identifier = session.enter_environment(
+            environment=_environment(onEnter=_python("")),
+            resolved_symtab=_environment(onEnter=_python("")).resolved_symtab,
+        )
         _settle(session)
-        session.run_task(step_script=_step_script(_python("raise SystemExit(1)")))
+        session.run_task(
+            step_script=_step_script(_python("raise SystemExit(1)")),
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
+        )
         _settle(session)
         assert session.state == SessionState.READY_ENDING
         session.exit_environment(identifier=identifier, keep_session_running=True)
@@ -155,7 +166,11 @@ def test_on_exit_runs_with_the_enter_time_table(tmp_path: Path) -> None:
             environment=_environment(
                 onEnter=_python(""),
                 onExit=_python(f"open({str(marker)!r}, 'w').close()"),
-            )
+            ),
+            resolved_symtab=_environment(
+                onEnter=_python(""),
+                onExit=_python(f"open({str(marker)!r}, 'w').close()"),
+            ).resolved_symtab,
         )
         _settle(session)
         not_a_table = _reconstruct_serialized_symtab("{}")
@@ -174,7 +189,7 @@ def test_white_space_around_a_numeric_parameter_value_is_ignored(tmp_path: Path)
     out = tmp_path / "out.txt"
     session = Session(
         session_id="s",
-        job_parameter_values={"I": {"type": "INT", "value": " 7 "}},
+        job_parameter_values={},
         session_root_directory=str(tmp_path),
     )
     try:
@@ -186,12 +201,16 @@ def test_white_space_around_a_numeric_parameter_value_is_ignored(tmp_path: Path)
                         "-c",
                         "import sys; open(sys.argv[1], 'w').write(sys.argv[2] + '|' + sys.argv[3])",
                         str(out),
-                        "{{Param.I}}",
+                        "{{Task.Param.I}}",
                         "{{Task.Param.F}}",
                     ],
                 }
             ),
-            task_parameter_values={"F": {"type": "FLOAT", "value": " 1.50 "}},
+            task_parameter_values={
+                "I": {"type": "INT", "value": " 7 "},
+                "F": {"type": "FLOAT", "value": " 1.50 "},
+            },
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
         )
         _settle(session)
         status = session.action_status
@@ -270,6 +289,7 @@ def test_a_path_parameter_value_that_is_not_a_path_fails_the_action(
         session.run_task(
             step_script=_step_script(_python("")),
             task_parameter_values=task_parameter_values,
+            resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
         )
         _settle(session)
         status = session.action_status
@@ -289,6 +309,7 @@ def test_a_value_that_is_not_an_expr_value_raises_type_error(tmp_path: Path) -> 
             session.run_task(
                 step_script=_step_script(_python("")),
                 task_parameter_values={"P": {"type": "PATH", "value": Path("/a")}},
+                resolved_symtab=SerializedSymbolTable.from_json_str("[]"),
             )
         # PosixPath or WindowsPath, depending on the host.
         assert str(excinfo.value) == f"Cannot convert {type(Path('/a')).__name__} to ExprValue"

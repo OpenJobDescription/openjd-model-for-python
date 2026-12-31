@@ -16,48 +16,7 @@ from pathlib import Path
 import pytest
 
 from openjd._openjd_rs import ActionState, ExprValue, Session, SessionState, deserialize_step
-
-# ── A PATH job parameter's RawParam is still a path ──
-#
-# openjd-rs#638 binds ``Task.RawParam.<name>`` of a PATH task value given as
-# a path ``ExprValue`` as a string, so ``Task.RawParam.P.upper()`` works
-# (``test_parameter_values.py``). The same value for a job parameter still
-# binds ``RawParam.<name>`` as a path, so ``RawParam.P.upper()`` fails with
-# ``Failed to resolve argument: upper() is not available for path. Available
-# for: string``, as it did before openjd-rs#638. Upstream left the job
-# parameter case out of scope (openjd-rs#638 audit item A4). A job parameter
-# given as a ``str`` binds ``RawParam`` as a string and is not affected.
-
-
-@pytest.mark.xfail(
-    reason="openjd-rs#638 A4: job RawParam of PATH keeps a path value",
-    strict=True,
-)
-def test_a_path_job_value_binds_raw_param_as_a_string(tmp_path: Path) -> None:
-    out = tmp_path / "out.txt"
-    code = "import sys; open(sys.argv[1], 'w').write('|'.join(sys.argv[2:]))"
-    action = {
-        "command": sys.executable,
-        "args": ["-c", code, str(out), "{{Param.P}}", "{{ RawParam.P.upper() }}"],
-    }
-    script = deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
-    session = Session(
-        session_id="s",
-        job_parameter_values={"P": {"type": "PATH", "value": ExprValue("/a/b", type="path")}},
-        session_root_directory=str(tmp_path),
-    )
-    try:
-        session.run_task(step_script=script)
-        deadline = time.monotonic() + 30
-        while session.state == SessionState.RUNNING and time.monotonic() < deadline:
-            time.sleep(0.05)
-        status = session.action_status
-        assert status is not None
-        assert (status.state, status.fail_message) == (ActionState.SUCCESS, None)
-        assert out.read_text() == "/a/b|/A/B"
-    finally:
-        session.cleanup()
-
+from openjd.expr import SerializedSymbolTable
 
 # ── A single path is accepted for a LIST[PATH] job parameter ──
 #
@@ -75,14 +34,18 @@ def test_a_single_path_for_a_list_path_parameter_is_a_one_item_list(tmp_path: Pa
     out = tmp_path / "out.txt"
     code = "import sys; open(sys.argv[1], 'w').write('|'.join(sys.argv[2:]))"
     action = {"command": sys.executable, "args": ["-c", code, str(out), "{{ Param.P[0] }}"]}
-    script = deserialize_step({"name": "S", "script": {"actions": {"onRun": action}}}).script
+    script = deserialize_step(
+        {"name": "S", "resolvedSymTab": [], "script": {"actions": {"onRun": action}}}
+    ).script
     session = Session(
         session_id="s",
         job_parameter_values={"P": {"type": "LIST[PATH]", "value": ExprValue("ab", type="path")}},
         session_root_directory=str(tmp_path),
     )
     try:
-        session.run_task(step_script=script)
+        session.run_task(
+            step_script=script, resolved_symtab=SerializedSymbolTable.from_json_str("[]")
+        )
         deadline = time.monotonic() + 30
         while session.state == SessionState.RUNNING and time.monotonic() < deadline:
             time.sleep(0.05)

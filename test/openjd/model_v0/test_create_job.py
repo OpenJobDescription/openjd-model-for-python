@@ -999,8 +999,6 @@ class TestCreateJobWithSymbolTables:
         # WHEN / THEN
         compared = 0
         for rs_step in rs_job.steps:
-            if rs_step.resolved_symtab is None:
-                continue
             rust_entries = self._entries(rs_step.resolved_symtab)
             v0_entries = self._entries(v0_tables[str(rs_step.name)])
             for name, rust_value in rust_entries.items():

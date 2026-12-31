@@ -64,6 +64,20 @@ body = text[start:end].replace(
 )
 p.write_text(text[:start] + body + text[end:])
 PYI_JOB_PARAMS
+# `ModelExtension.ALL` builds a `PyTuple`, which pyo3-stub-gen types as a
+# bare `tuple`. Restore the element type.
+python3 - <<'PYI_MODEL_EXTENSION_ALL'
+from pathlib import Path
+p = Path("src/openjd/_openjd_rs.pyi")
+text = p.read_text()
+start = text.index("class ModelExtension(")
+end = text.index("\nclass ", start + 1)
+body = text[start:end]
+if body.count("    ALL: tuple\n") != 1:
+    raise SystemExit("PYI_MODEL_EXTENSION_ALL: failed to match ModelExtension.ALL")
+body = body.replace("    ALL: tuple\n", "    ALL: builtins.tuple[ModelExtension, ...]\n", 1)
+p.write_text(text[:start] + body + text[end:])
+PYI_MODEL_EXTENSION_ALL
 
 # Fill in iterator-protocol methods on the internal `Py*Iter` classes.
 # pyo3-stub-gen emits them as empty marker classes (`class Foo: ...`),
