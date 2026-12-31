@@ -2,7 +2,7 @@ coverage[toml] == 7.*
 pytest == 9.2.*
 pytest-cov == 7.1.*
 pytest-timeout == 2.4.*
-pytest-xdist == 3.8.*
+pytest-xdist == 3.9.*
 types-PyYAML ~= 6.0
 # Pinned to 25.x because black 26+ produces different formatting output
 # that is incompatible with black 25 (last version supporting Python 3.9).
